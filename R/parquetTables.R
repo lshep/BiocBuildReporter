@@ -7,8 +7,8 @@
 #' Bioconductor build reports. Once one of the three valid parquet files are
 #' read in, the table is cached in this environment for quick easy reference
 #' either to use ad hocly by the user or to be used within pre-defined queries
-#' provided by this package. The r-universe history (get_ru_history) and the
-#' tables derived from it (get_ru_table) are cached here too.
+#' provided by this package. The r-universe history (get_bioc_history) and the
+#' tables derived from it (get_bioc_table) are cached here too.
 #'
 #' @aliases .bbs_cache
 #'
@@ -82,7 +82,7 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
 }
 
 ## read a parquet table (session cache, then BiocFileCache, then remote);
-## shared by get_bbs_table() and get_ru_history()
+## shared by get_bbs_table() and get_bioc_history()
 .readTable <- function(tblname, useLocal, updateLocal){
 
     if (exists(tblname, envir = .bbs_cache) & !updateLocal & useLocal) {

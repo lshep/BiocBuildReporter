@@ -4,8 +4,8 @@ CHANGES IN VERSION 1.4.0
 NEW FEATURES
 
     o 1.3.2 Add r-universe build history from the Bioconductor registry
-    (history/package_changes.parquet). get_ru_history() returns the raw
-    history; get_ru_table() reshapes it into BBS-style bioc_build_summary
+    (history/package_changes.parquet). get_bioc_history() returns the raw
+    history; get_bioc_table() reshapes it into BBS-style bioc_build_summary
     and bioc_info tables (named apart from the BBS build_summary and info
     tables so both can be loaded at once); get_combined_table() stacks BBS
     and r-universe tables with a 'source' column; get_package_history() gives

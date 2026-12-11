@@ -1,9 +1,10 @@
-## r-universe build history from the bioc-registry
+## Bioconductor build history from the bioc-registry (currently built on
+## r-universe)
 ## (https://github.com/seandavi/bioc-infrastructure/blob/main/packages/registry/docs/api.md
 ##  "Package history (history/package_changes.parquet)").
 ##
 ## The raw history is one row per change to a package's r-universe record; the
-## record itself is JSON text. get_ru_table() reshapes it into the same columns
+## record itself is JSON text. get_bioc_table() reshapes it into the same columns
 ## as the BBS build_summary / info tables (following the registry's
 ## scripts/bbs_views.sql), so it can be used on its own or stacked with the BBS
 ## tables by get_combined_table() / get_package_history().
@@ -11,11 +12,12 @@
 ru_api_base <- "https://bioc-registry.seandavi.workers.dev/"
 
 
-#' @title Retrieve the r-universe package history parquet file
+#' @title Retrieve the Bioconductor registry package build history
 #'
-#' @description Retrieve the build history of every Bioconductor package built
-#' on r-universe, as published by the Bioconductor registry
-#' (\url{https://github.com/seandavi/bioc-infrastructure}). This is a separate
+#' @description Retrieve the build history of every Bioconductor package as
+#' published by the Bioconductor registry
+#' (\url{https://github.com/seandavi/bioc-infrastructure}). Builds are currently
+#' run on r-universe. This is a separate
 #' data source from the Bioconductor Build System (BBS) tables returned by
 #' \code{get_bbs_table} and can be used on its own.
 #'
@@ -36,7 +38,7 @@ ru_api_base <- "https://bioc-registry.seandavi.workers.dev/"
 #' }
 #' The file is rebuilt daily. As with \code{get_bbs_table}, it is cached
 #' locally with BiocFileCache when \code{useLocal = TRUE}; use
-#' \code{updateLocal = TRUE} to refresh it. Use \code{get_ru_table} for the
+#' \code{updateLocal = TRUE} to refresh it. Use \code{get_bioc_table} for the
 #' history in the shape of the BBS tables.
 #'
 #' @param useLocal A logical indicating if the file should be read/downloaded
@@ -49,19 +51,19 @@ ru_api_base <- "https://bioc-registry.seandavi.workers.dev/"
 #'
 #' @author Lori Shepherd
 #'
-#' @aliases get_ru_history
+#' @aliases get_bioc_history
 #'
-#' @seealso get_ru_table, get_combined_table, get_package_history
+#' @seealso get_bioc_table, get_combined_table, get_package_history
 #'
 #' @examples
-#' hist <- get_ru_history()
+#' hist <- get_bioc_history()
 #' hist
 #'
 #' library(dplyr)
 #' hist |> filter(package == "BiocFileCache") |> select(universe, obs_ts, version)
 #'
 #' @export
-get_ru_history <- function(useLocal=TRUE, updateLocal=FALSE){
+get_bioc_history <- function(useLocal=TRUE, updateLocal=FALSE){
 
     stopifnot(is.logical(useLocal), length(useLocal)==1L,
               is.logical(updateLocal), length(updateLocal)==1L)
@@ -78,10 +80,11 @@ get_ru_history <- function(useLocal=TRUE, updateLocal=FALSE){
 }
 
 
-#' @title Get the r-universe build history in the shape of the BBS tables
+#' @title Get the Bioconductor registry build history in the shape of the BBS
+#' tables
 #'
-#' @description Reshape the r-universe package history
-#' (\code{get_ru_history}) into tables with the same columns as the
+#' @description Reshape the Bioconductor registry package history
+#' (\code{get_bioc_history}) into tables with the same columns as the
 #' Bioconductor Build System \code{build_summary} and \code{info} tables
 #' returned by \code{get_bbs_table}, so the same code can be used on either.
 #'
@@ -125,22 +128,22 @@ get_ru_history <- function(useLocal=TRUE, updateLocal=FALSE){
 #'
 #' @param tblname "bioc_build_summary" or "bioc_info"
 #' @param packagename optional single package name to restrict the table to
-#' @param useLocal,updateLocal passed to \code{get_ru_history}
+#' @param useLocal,updateLocal passed to \code{get_bioc_history}
 #'
 #' @return a tibble, or NULL if \code{packagename} is not found
 #'
 #' @author Lori Shepherd
 #'
-#' @aliases get_ru_table
+#' @aliases get_bioc_table
 #'
-#' @seealso get_ru_history, get_combined_table, get_bbs_table
+#' @seealso get_bioc_history, get_combined_table, get_bbs_table
 #'
 #' @examples
-#' get_ru_table("bioc_build_summary", "BiocFileCache")
-#' get_ru_table("bioc_info", "BiocFileCache")
+#' get_bioc_table("bioc_build_summary", "BiocFileCache")
+#' get_bioc_table("bioc_info", "BiocFileCache")
 #'
 #' @export
-get_ru_table <- function(tblname=c("bioc_build_summary", "bioc_info"), packagename=NULL,
+get_bioc_table <- function(tblname=c("bioc_build_summary", "bioc_info"), packagename=NULL,
                          useLocal=TRUE, updateLocal=FALSE){
 
     tblname <- match.arg(tblname)
@@ -177,11 +180,11 @@ get_ru_table <- function(tblname=c("bioc_build_summary", "bioc_info"), packagena
 }
 
 
-#' @title Combine BBS and r-universe build tables
+#' @title Combine BBS and Bioconductor registry build tables
 #'
 #' @description Stack the Bioconductor Build System (BBS) table from
-#' \code{get_bbs_table} and the matching r-universe table from
-#' \code{get_ru_table}, to get one overall history.
+#' \code{get_bbs_table} and the matching registry table from
+#' \code{get_bioc_table}, to get one overall history.
 #'
 #' @details The result has the BBS columns plus a \code{source} column
 #' (\code{"BBS"} or \code{"r-universe"}) and the r-universe only columns
@@ -197,7 +200,7 @@ get_ru_table <- function(tblname=c("bioc_build_summary", "bioc_info"), packagena
 #' stacked with the r-universe "bioc_build_summary" or "bioc_info" table
 #' @param packagename optional single package name to restrict the table to
 #' @param useLocal,updateLocal passed to \code{get_bbs_table} and
-#' \code{get_ru_history}
+#' \code{get_bioc_history}
 #'
 #' @return a tibble, or NULL if \code{packagename} is found in neither source
 #'
@@ -205,7 +208,7 @@ get_ru_table <- function(tblname=c("bioc_build_summary", "bioc_info"), packagena
 #'
 #' @aliases get_combined_table
 #'
-#' @seealso get_bbs_table, get_ru_table, get_package_history
+#' @seealso get_bbs_table, get_bioc_table, get_package_history
 #'
 #' @examples
 #' library(dplyr)
@@ -224,7 +227,7 @@ get_combined_table <- function(tblname=c("build_summary", "info"),
 
     bbs <- get_bbs_table(tblname, useLocal = useLocal, updateLocal = updateLocal)
     ru <- suppressMessages(
-        get_ru_table(paste0("bioc_", tblname), packagename = packagename,
+        get_bioc_table(paste0("bioc_", tblname), packagename = packagename,
                      useLocal = useLocal,
                      updateLocal = updateLocal))
 
@@ -246,13 +249,14 @@ get_combined_table <- function(tblname=c("build_summary", "info"),
 #' @title Get the overall build history of a package
 #'
 #' @description Get every recorded build result for a package from the
-#' Bioconductor Build System (BBS) and from r-universe, with the git branch
+#' Bioconductor Build System (BBS) and from the Bioconductor registry
+#' (currently r-universe builds), with the git branch
 #' each result belongs to, newest first.
 #'
 #' @details Combines \code{get_combined_table("build_summary")} and
 #' \code{get_combined_table("info")} for one package. BBS results get their git
 #' branch from the BBS info table (by package version); r-universe results
-#' carry their own. See \code{get_ru_table} for how r-universe values map to
+#' carry their own. See \code{get_bioc_table} for how r-universe values map to
 #' BBS columns: in particular r-universe \code{node} values are platform
 #' configurations rather than build machines, and its history starts in
 #' August 2026.
@@ -327,7 +331,7 @@ get_package_history <- function(packagename, branch=NULL,
 .ruChanges <- function(useLocal=TRUE, updateLocal=FALSE){
     if (exists("ru_changes", envir = .bbs_cache) && !updateLocal && useLocal)
         return(get("ru_changes", envir = .bbs_cache))
-    hist <- get_ru_history(useLocal = useLocal, updateLocal = updateLocal)
+    hist <- get_bioc_history(useLocal = useLocal, updateLocal = updateLocal)
     if (is.null(hist))
         return(NULL)
     hist$git_branch <- .ruBranch(hist)

@@ -15,7 +15,7 @@ local({
                   maxAge, " days)")
           suppressMessages({
               get_all_bbs_tables(updateLocal = TRUE)
-              get_ru_history(updateLocal = TRUE)
+              get_bioc_history(updateLocal = TRUE)
           })
       }
   })

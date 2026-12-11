@@ -4,24 +4,24 @@ info_cols <- c("Package", "Version", "Maintainer", "MaintainerEmail", "git_url",
                "git_branch", "git_last_commit", "git_last_commit_date",
                "report_md5")
 
-test_that("get_ru_history", {
+test_that("get_bioc_history", {
 
-    hist <- get_ru_history()
+    hist <- get_bioc_history()
     expect_true(all(c("tbl", "data.frame") %in% class(hist)))
     expect_true(all(c("universe", "obs_ts", "package", "version", "sha256",
                       "record_md5", "removed", "record") %in% names(hist)))
     expect_true(all(hist$universe %in% c("bioc", "bioc-release")))
     expect_true("BiocFileCache" %in% hist$package)
-    expect_error(get_ru_history(useLocal = "yes"))
+    expect_error(get_bioc_history(useLocal = "yes"))
 })
 
-test_that("get_ru_table", {
+test_that("get_bioc_table", {
 
-    expect_error(get_ru_table("build_summary"))
-    expect_error(get_ru_table("bioc_info", c("BiocFileCache", "AnnotationHub")))
-    expect_null(suppressMessages(get_ru_table("bioc_info", "NotAValidPackage")))
+    expect_error(get_bioc_table("build_summary"))
+    expect_error(get_bioc_table("bioc_info", c("BiocFileCache", "AnnotationHub")))
+    expect_null(suppressMessages(get_bioc_table("bioc_info", "NotAValidPackage")))
 
-    bs <- get_ru_table("bioc_build_summary", "BiocFileCache")
+    bs <- get_bioc_table("bioc_build_summary", "BiocFileCache")
     ## BBS columns first, in BBS order
     expect_identical(names(bs)[seq_along(bs_cols)], bs_cols)
     expect_true(all(c("source", "universe", "git_branch", "check", "r_version",
@@ -35,7 +35,7 @@ test_that("get_ru_table", {
     expect_false(any(is.na(bs$git_branch)))
     expect_true(all(bs$startedat <= bs$endedat))
 
-    info <- get_ru_table("bioc_info", "BiocFileCache")
+    info <- get_bioc_table("bioc_info", "BiocFileCache")
     expect_identical(names(info)[seq_along(info_cols)], info_cols)
     expect_true(all(info$Package == "BiocFileCache"))
     expect_true("devel" %in% info$git_branch)
@@ -83,8 +83,8 @@ test_that("get_package_history", {
 test_that("BBS and r-universe tables coexist", {
 
     bbs <- get_bbs_table("build_summary")
-    ru <- get_ru_table("bioc_build_summary", "BiocFileCache")
-    full <- get_ru_table("bioc_build_summary")
+    ru <- get_bioc_table("bioc_build_summary", "BiocFileCache")
+    full <- get_bioc_table("bioc_build_summary")
     expect_true(all(c("build_summary", "bioc_build_summary") %in%
                     ls(BiocBuildReporter:::.bbs_cache)))
     ## loading r-universe tables leaves the BBS table untouched
