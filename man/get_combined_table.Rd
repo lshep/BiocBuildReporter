@@ -37,7 +37,8 @@ platform configurations and builds run when a package changes. Filter or
 group on \code{source} when comparing them.
 
 The full BBS build_summary table is large; giving \code{packagename} keeps
-the result small.
+the result small. \code{get_bbs_table(tblname, source = "all")} returns the
+same full table, which is how the package's query functions use it.
 }
 \examples{
 library(dplyr)

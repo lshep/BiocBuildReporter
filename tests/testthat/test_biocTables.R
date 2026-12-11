@@ -92,3 +92,69 @@ test_that("BBS and r-universe tables coexist", {
     expect_false("source" %in% names(bbs))
     expect_true(all(full$source == "r-universe"))
 })
+
+test_that("get_bbs_table source argument", {
+
+    expect_error(get_bbs_table("info", source = "bogus"))
+    expect_error(get_bbs_table("info", source = c("bbs", "all")))
+    expect_error(get_bbs_table("propagation_status", source = "r-universe"))
+
+    bbs <- get_bbs_table("info", source = "bbs")
+    expect_false("source" %in% names(bbs))
+    reg <- get_bbs_table("info", source = "r-universe")
+    expect_identical(reg, get_bioc_table("bioc_info"))
+    all_info <- get_bbs_table("info", source = "all")
+    expect_setequal(unique(all_info$source), c("BBS", "r-universe"))
+    expect_identical(nrow(all_info), nrow(bbs) + nrow(reg))
+
+    ## "all" falls back to the BBS table for propagation_status
+    prop <- suppressMessages(get_bbs_table("propagation_status", source = "all"))
+    expect_identical(prop, get_bbs_table("propagation_status", source = "bbs"))
+
+    tbls <- get_all_bbs_tables(source = "r-universe")
+    expect_identical(names(tbls), c("build_summary", "info"))
+})
+
+test_that("option switches query functions to registry data", {
+
+    old <- options(BiocBuildReporter.source = "r-universe")
+    on.exit(options(old))
+
+    expect_true(all(get_bbs_table("info")$source == "r-universe"))
+    expect_true("linux-devel-x86_64" %in% list_all_builders())
+    expect_true("devel" %in% get_latest_branches())
+
+    rel <- get_package_release_info("BiocFileCache")
+    expect_true("devel" %in% rel$git_branch)
+
+    res <- get_package_build_results("BiocFileCache")
+    expect_true(nrow(res) > 0)
+    expect_true(all(res$git_branch == "devel"))
+    expect_true("linux-devel-x86_64" %in% res$node)
+
+    cnt <- package_error_count("BiocFileCache", branch = "devel")
+    expect_true(all(cnt$count_total >= cnt$count_error))
+
+    rpt <- get_build_report("2026-12-01", branch = "devel",
+                            builder = "linux-devel-x86_64")
+    expect_false(any(is.na(rpt$stage)))
+    expect_true(all(rpt$git_branch == "devel"))
+
+    fail <- get_failing_packages("devel", "linux-devel-x86_64")
+    expect_true(all(fail$node == "linux-devel-x86_64"))
+    expect_true(all(fail$git_branch == "devel"))
+})
+
+test_that("option 'all' combines BBS and registry in query functions", {
+
+    old <- options(BiocBuildReporter.source = "all")
+    on.exit(options(old))
+
+    res <- get_package_build_results("BiocFileCache")
+    expect_true(all(c("nebbiolo1", "linux-devel-x86_64") %in% res$node))
+    expect_true(all(res$git_branch == "devel"))
+
+    ## get_package_history always reads the BBS info for BBS branches
+    ph <- get_package_history("BiocFileCache")
+    expect_false(any(is.na(ph$git_branch)))
+})

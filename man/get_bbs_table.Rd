@@ -7,7 +7,8 @@
 get_bbs_table(
   tblname = c("build_summary", "info", "propagation_status"),
   useLocal = TRUE,
-  updateLocal = FALSE
+  updateLocal = FALSE,
+  source = getOption("BiocBuildReporter.source", "bbs")
 )
 }
 \arguments{
@@ -20,6 +21,9 @@ locally or read remotely.}
 \item{updateLocal}{A logical indicating if using locally cached files, if the
 files should be re-downloaded/updated. Theorically build reports are updated
 daily so the local data may be out of date if not updated.}
+
+\item{source}{"bbs", "r-universe" or "all"; see details. Defaults to
+\code{getOption("BiocBuildReporter.source", "bbs")}.}
 }
 \value{
 returns a tibble.
@@ -45,6 +49,22 @@ stage of the Bioconductor build process. info returns a tibble with
 information regarding the package maintainer and git commit
 status. propagation_status returns a tibble with data on if a package
 propagated to the community.
+
+The \code{source} argument chooses where the build results come from:
+\describe{
+  \item{"bbs"}{the Bioconductor Build System (BBS) parquet files (the
+    default).}
+  \item{"r-universe"}{the Bioconductor registry build history, reshaped
+    into the same columns (see \code{get_bioc_table}). There is no
+    propagation_status table for this source.}
+  \item{"all"}{both stacked into one table with a \code{source} column
+    (\code{"BBS"} or \code{"r-universe"}), for an overall history (see
+    \code{get_combined_table}). propagation_status returns the BBS table.}
+}
+The default comes from \code{getOption("BiocBuildReporter.source", "bbs")},
+so setting \code{options(BiocBuildReporter.source = "r-universe")} or
+\code{"all"} switches every query function in this package (for example
+\code{get_failing_packages} or \code{package_error_count}) to that source.
 }
 \examples{
 info <- get_bbs_table("info")
@@ -54,10 +74,17 @@ library(dplyr)
 # all the package Lori Shepherd maintains
 info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 
+# the same table from the Bioconductor registry build history
+registry_info <- get_bbs_table("info", source = "r-universe")
+
+# or switch every function in the package at once
+old <- options(BiocBuildReporter.source = "r-universe")
+get_package_release_info("BiocFileCache")
+options(old)
 
 }
 \seealso{
-get_all_bbs_tables
+get_all_bbs_tables, get_bioc_table, get_combined_table
 }
 \author{
 Lori Shepherd

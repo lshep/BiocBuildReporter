@@ -108,6 +108,11 @@ get_bioc_history <- function(useLocal=TRUE, updateLocal=FALSE){
 #' are far fewer runs than on the BBS for the same period, and its history
 #' starts in August 2026.
 #'
+#' Building the full tables takes a few seconds the first time in a session,
+#' after which they are cached; giving \code{packagename} builds only that
+#' package. \code{get_bbs_table(tblname, source = "r-universe")} returns the
+#' same full tables, which is how the package's query functions use them.
+#'
 #' @param tblname "bioc_build_summary" or "bioc_info"
 #' @param packagename optional single package name to restrict the table to
 #' @param useLocal,updateLocal passed to \code{get_bioc_history}
@@ -131,34 +136,8 @@ get_bioc_table <- function(tblname=c("bioc_build_summary", "bioc_info"), package
     tblname <- match.arg(tblname)
     stopifnot(is.null(packagename) ||
               (is.character(packagename) && length(packagename) == 1L))
-    key <- tblname
-
-    if (updateLocal || !useLocal)
-        suppressWarnings(rm(list = c("ru_changes", "bioc_build_summary", "bioc_info"),
-                            envir = .bbs_cache))
-    if (is.null(packagename) && exists(key, envir = .bbs_cache)) {
-        message(sprintf("Using cached table '%s'", key))
-        return(get(key, envir = .bbs_cache))
-    }
-
-    changes <- .ruChanges(useLocal, updateLocal)
-    if (is.null(changes))
-        return(NULL)
-
-    if (!is.null(packagename)) {
-        if (!(packagename %in% changes$package)) {
-            message(sprintf("Package: '%s' Not Found in r-universe history.\n  Please check spelling and capitalization",
-                            packagename))
-            return(NULL)
-        }
-        changes <- changes[changes$package == packagename, ]
-        return(.ruReshape(changes)[[tblname]])
-    }
-
-    tbls <- .ruReshape(changes)
-    assign("bioc_build_summary", tbls$bioc_build_summary, envir = .bbs_cache)
-    assign("bioc_info", tbls$bioc_info, envir = .bbs_cache)
-    tbls[[tblname]]
+    .getTable(sub("^bioc_", "", tblname), "r-universe", packagename,
+              useLocal = useLocal, updateLocal = updateLocal)
 }
 
 
@@ -176,7 +155,8 @@ get_bioc_table <- function(tblname=c("bioc_build_summary", "bioc_info"), package
 #' group on \code{source} when comparing them.
 #'
 #' The full BBS build_summary table is large; giving \code{packagename} keeps
-#' the result small.
+#' the result small. \code{get_bbs_table(tblname, source = "all")} returns the
+#' same full table, which is how the package's query functions use it.
 #'
 #' @param tblname "build_summary" or "info": the BBS table of that name is
 #' stacked with the r-universe "bioc_build_summary" or "bioc_info" table
@@ -205,26 +185,8 @@ get_combined_table <- function(tblname=c("build_summary", "info"),
     tblname <- match.arg(tblname)
     stopifnot(is.null(packagename) ||
               (is.character(packagename) && length(packagename) == 1L))
-    pkgcol <- if (tblname == "build_summary") "package" else "Package"
-
-    bbs <- get_bbs_table(tblname, useLocal = useLocal, updateLocal = updateLocal)
-    ru <- suppressMessages(
-        get_bioc_table(paste0("bioc_", tblname), packagename = packagename,
-                     useLocal = useLocal,
-                     updateLocal = updateLocal))
-
-    if (!is.null(packagename) && !is.null(bbs))
-        bbs <- bbs[bbs[[pkgcol]] == packagename, ]
-    if (NROW(bbs) == 0L && NROW(ru) == 0L) {
-        if (!is.null(packagename))
-            message(sprintf("Package: '%s' Not Found.\n  Please check spelling and capitalization",
-                            packagename))
-        return(NULL)
-    }
-
-    if (!is.null(bbs))
-        bbs <- bbs |> mutate(source = "BBS")
-    bind_rows(bbs, ru)
+    .getTable(tblname, "all", packagename,
+              useLocal = useLocal, updateLocal = updateLocal)
 }
 
 
@@ -278,7 +240,7 @@ get_package_history <- function(packagename, branch=NULL,
     builds <- builds[builds$source %in% keepSource, ]
 
     if ("BBS" %in% keepSource) {
-        infoTbl <- get_bbs_table("info")
+        infoTbl <- get_bbs_table("info", source = "bbs")
         bbsBranch <- infoTbl |>
             filter(Package == packagename) |>
             group_by(Version) |>

@@ -180,6 +180,31 @@ list_all_branches(bioc_info)
 list_all_builders(bioc_builds)
 ```
 
+## Choosing the Data Source for Package Functions
+
+`get_bbs_table()` and `get_all_bbs_tables()` take a `source` argument:
+`"bbs"` for the legacy tables (the default), `"r-universe"` for the registry
+tables and `"all"` for both stacked with a `source` column. The default comes
+from the `BiocBuildReporter.source` option, so setting it switches every
+function in this package, including the legacy helper functions described in
+the [Legacy Bioconductor Build System Analysis](#legacy-bioconductor-build-system-analysis)
+section, to the registry data:
+
+```{r, bioc_source}
+# the same table as get_bioc_table("bioc_info")
+registry_info <- get_bbs_table("info", source = "r-universe")
+
+old <- options(BiocBuildReporter.source = "r-universe")
+get_package_build_results("BiocFileCache")
+get_failing_packages("devel", "linux-devel-x86_64")
+options(old)
+```
+
+With `"all"` the same functions work on the overall history of both systems.
+There is no `propagation_status` table for the registry; with `"all"` the legacy
+table is returned. The sections below query the registry tables directly,
+which also gives access to the registry specific columns such as `log_url`.
+
 # Package-Specific Queries
 
 This section shows common package specific queries on the registry tables.
@@ -507,7 +532,8 @@ branches should be contacted to fix their packages.
 
 The registry and legacy tables share their columns, so they can be combined.
 `get_combined_table()` stacks a legacy table with the matching registry table
-and adds a `source` column (`"BBS"` or `"r-universe"`), and
+and adds a `source` column (`"BBS"` or `"r-universe"`); this is the same as
+`get_bbs_table(tblname, source = "all")`, optionally for one package. And
 `get_package_history()` gives a package's overall build history across both,
 with the git branch of each result. The two systems differ (build machines
 versus platform configurations, nightly builds versus builds on change), so

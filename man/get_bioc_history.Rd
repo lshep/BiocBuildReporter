@@ -18,10 +18,9 @@ a tibble, or NULL if the file could not be read
 }
 \description{
 Retrieve the build history of every Bioconductor package as
-published by the Bioconductor registry
-(\url{https://github.com/seandavi/bioc-infrastructure}). Builds are currently
+published by the Bioconductor registry. Builds are currently
 run on r-universe. This is a separate
-data source from the Bioconductor Build System (BBS) tables returned by
+data source from the historical Bioconductor Build System (BBS) tables returned by
 \code{get_bbs_table} and can be used on its own.
 }
 \details{

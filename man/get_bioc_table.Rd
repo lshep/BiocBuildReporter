@@ -64,8 +64,10 @@ r-universe rebuilds a package when it changes rather than nightly, so there
 are far fewer runs than on the BBS for the same period, and its history
 starts in August 2026.
 
-Reshaping the whole history takes a few seconds; the result is kept for the
-session. Giving \code{packagename} reshapes only that package.
+Building the full tables takes a few seconds the first time in a session,
+after which they are cached; giving \code{packagename} builds only that
+package. \code{get_bbs_table(tblname, source = "r-universe")} returns the
+same full tables, which is how the package's query functions use them.
 }
 \examples{
 get_bioc_table("bioc_build_summary", "BiocFileCache")

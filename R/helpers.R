@@ -92,6 +92,40 @@ ru_tables <- c(package_changes = paste0(ru_url_base, "package_changes.parquet"))
 
 ## internal helpers for registry related functions 
 
+## registry table ("build_summary" or "info") in BBS shape, optionally for one
+## package; the full tables are kept per session as bioc_build_summary/bioc_info
+.getRegistryTable <- function(tblname, packagename=NULL, useLocal=TRUE,
+                              updateLocal=FALSE){
+    key <- paste0("bioc_", tblname)
+
+    if (updateLocal || !useLocal)
+        suppressWarnings(rm(list = c("ru_changes", "bioc_build_summary", "bioc_info"),
+                            envir = .bbs_cache))
+    if (is.null(packagename) && exists(key, envir = .bbs_cache)) {
+        message(sprintf("Using cached table '%s'", key))
+        return(get(key, envir = .bbs_cache))
+    }
+
+    changes <- .ruChanges(useLocal, updateLocal)
+    if (is.null(changes))
+        return(NULL)
+
+    if (!is.null(packagename)) {
+        if (!(packagename %in% changes$package)) {
+            message(sprintf("Package: '%s' Not Found in r-universe history.\n  Please check spelling and capitalization",
+                            packagename))
+            return(NULL)
+        }
+        changes <- changes[changes$package == packagename, ]
+        return(.ruReshape(changes)[[key]])
+    }
+
+    tbls <- .ruReshape(changes)
+    assign("bioc_build_summary", tbls$bioc_build_summary, envir = .bbs_cache)
+    assign("bioc_info", tbls$bioc_info, envir = .bbs_cache)
+    tbls[[key]]
+}
+
 ## history rows still present (not removals), with git_branch; kept per session
 .ruChanges <- function(useLocal=TRUE, updateLocal=FALSE){
     if (exists("ru_changes", envir = .bbs_cache) && !updateLocal && useLocal)

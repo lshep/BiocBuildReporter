@@ -41,6 +41,22 @@
 #' status. propagation_status returns a tibble with data on if a package
 #' propagated to the community.
 #'
+#' The \code{source} argument chooses where the build results come from:
+#' \describe{
+#'   \item{"bbs"}{the Bioconductor Build System (BBS) parquet files (the
+#'     default).}
+#'   \item{"r-universe"}{the Bioconductor registry build history, reshaped
+#'     into the same columns (see \code{get_bioc_table}). There is no
+#'     propagation_status table for this source.}
+#'   \item{"all"}{both stacked into one table with a \code{source} column
+#'     (\code{"BBS"} or \code{"r-universe"}), for an overall history (see
+#'     \code{get_combined_table}). propagation_status returns the BBS table.}
+#' }
+#' The default comes from \code{getOption("BiocBuildReporter.source", "bbs")},
+#' so setting \code{options(BiocBuildReporter.source = "r-universe")} or
+#' \code{"all"} switches every query function in this package (for example
+#' \code{get_failing_packages} or \code{package_error_count}) to that source.
+#'
 #' @param tblname A valid parquet file name. Currently available: build_summary,
 #' info, or propagation_status.
 #'
@@ -51,13 +67,16 @@
 #' files should be re-downloaded/updated. Theorically build reports are updated
 #' daily so the local data may be out of date if not updated.
 #'
+#' @param source "bbs", "r-universe" or "all"; see details. Defaults to
+#' \code{getOption("BiocBuildReporter.source", "bbs")}.
+#'
 #' @return returns a tibble. 
 #'
 #' @author Lori Shepherd
 #'
 #' @aliases get_bbs_table
 #'
-#' @seealso get_all_bbs_tables
+#' @seealso get_all_bbs_tables, get_bioc_table, get_combined_table
 #' 
 #' @examples
 #' info <- get_bbs_table("info")
@@ -67,19 +86,74 @@
 #' # all the package Lori Shepherd maintains
 #' info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 #'
+#' # the same table from the Bioconductor registry build history
+#' registry_info <- get_bbs_table("info", source = "r-universe")
+#'
+#' # or switch every function in the package at once
+#' old <- options(BiocBuildReporter.source = "r-universe")
+#' get_package_release_info("BiocFileCache")
+#' options(old)
 #'
 #' @export
 get_bbs_table <- function(tblname=c("build_summary", "info",
                                     "propagation_status"),
                           useLocal=TRUE,
-                          updateLocal=FALSE){
+                          updateLocal=FALSE,
+                          source=getOption("BiocBuildReporter.source", "bbs")){
     
     tblname <- match.arg(tblname)
+    source <- .checkSource(source)
     stopifnot(is.logical(useLocal), length(useLocal)==1L,
               is.logical(updateLocal), length(updateLocal)==1L)
 
-    .readTable(tblname, useLocal, updateLocal)
+    .getTable(tblname, source, useLocal = useLocal, updateLocal = updateLocal)
 }
+
+## build result sources: "bbs" (Bioconductor Build System), "r-universe"
+## (Bioconductor registry history) or "all" (both stacked)
+.checkSource <- function(source){
+    stopifnot(is.character(source), length(source) == 1L)
+    match.arg(source, c("bbs", "r-universe", "all"))
+}
+
+## one table from a source, optionally for one package; every exported table
+## accessor (get_bbs_table, get_bioc_table, get_combined_table) goes through here
+.getTable <- function(tblname, source, packagename=NULL, useLocal=TRUE,
+                      updateLocal=FALSE){
+
+    if (source == "bbs" || tblname == "propagation_status") {
+        if (source == "r-universe")
+            stop("there is no propagation_status table for source 'r-universe'",
+                 call. = FALSE)
+        if (source == "all")
+            message("propagation_status is only available from the BBS; ",
+                    "returning the BBS table")
+        tbl <- .readTable(tblname, useLocal, updateLocal)
+        if (!is.null(packagename) && !is.null(tbl))
+            tbl <- tbl[tbl[[.pkgCol(tblname)]] == packagename, ]
+        return(tbl)
+    }
+
+    if (source == "r-universe")
+        return(.getRegistryTable(tblname, packagename, useLocal, updateLocal))
+
+    ## "all": BBS and registry stacked
+    bbs <- .getTable(tblname, "bbs", packagename, useLocal, updateLocal)
+    reg <- suppressMessages(
+        .getRegistryTable(tblname, packagename, useLocal, updateLocal))
+    if (NROW(bbs) == 0L && NROW(reg) == 0L) {
+        if (!is.null(packagename))
+            message(sprintf("Package: '%s' Not Found.\n  Please check spelling and capitalization",
+                            packagename))
+        return(NULL)
+    }
+    if (!is.null(bbs))
+        bbs <- bbs |> mutate(source = "BBS")
+    bind_rows(bbs, reg)
+}
+
+.pkgCol <- function(tblname)
+    if (tblname == "info") "Package" else "package"
 
 ## read a parquet table (session cache, then BiocFileCache, then remote);
 ## shared by get_bbs_table() and get_bioc_history()
@@ -126,6 +200,10 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
 #' files should be re-downloaded/updated. Theorically build reports are updated
 #' daily so the local data may be out of date if not updated.
 #'
+#' @param source "bbs", "r-universe" or "all"; see \code{get_bbs_table}.
+#' There is no propagation_status table for "r-universe", so only
+#' build_summary and info are returned for it.
+#'
 #' @return invisible. tables are cached to custom environment unless
 #' assign_to_global is TRUE.
 #'
@@ -162,17 +240,22 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
 #' @export 
 get_all_bbs_tables <- function(assign_to_global = FALSE,
                                useLocal=TRUE,
-                               updateLocal=FALSE) {
+                               updateLocal=FALSE,
+                               source=getOption("BiocBuildReporter.source", "bbs")) {
 
     stopifnot(is.logical(assign_to_global), length(assign_to_global)==1L,
               is.logical(useLocal), length(useLocal)==1L,
               is.logical(updateLocal), length(updateLocal)==1L)
+    source <- .checkSource(source)
     
     table_names <- c("build_summary", "info", "propagation_status")
+    if (source == "r-universe")
+        table_names <- c("build_summary", "info")
     tables <- list()
   
     for (tblname in table_names) {
-        tbl <- get_bbs_table(tblname, useLocal=useLocal, updateLocal=updateLocal)
+        tbl <- get_bbs_table(tblname, useLocal=useLocal, updateLocal=updateLocal,
+                             source=source)
         tables[[tblname]] <- tbl
         
         if (assign_to_global && !is.null(tbl)) {
