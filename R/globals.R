@@ -5,5 +5,5 @@ utils::globalVariables(
       "package", "propagate", "stage", "startedat", "status", "version_obj",
       ## r-universe tables
       "bbs_branch", "check", "command", "config", "job", "log_url", "obs_ts",
-      "r_version", "record_md5", "report_md5", "universe")
+      "r_version", "record_md5", "report_md5", "time", "universe")
     )
