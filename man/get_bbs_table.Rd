@@ -8,7 +8,7 @@ get_bbs_table(
   tblname = c("build_summary", "info", "propagation_status"),
   useLocal = TRUE,
   updateLocal = FALSE,
-  source = getOption("BiocBuildReporter.source", "bbs")
+  source = get_build_source()
 )
 }
 \arguments{
@@ -22,14 +22,20 @@ locally or read remotely.}
 files should be re-downloaded/updated. Theorically build reports are updated
 daily so the local data may be out of date if not updated.}
 
-\item{source}{Where build results come from: "bbs" (the Bioconductor Build
-System parquet files) or "r-universe" (r-universe builds, read through
-DuckDB views in the same table shape; needs the duckdb package). Defaults
-to getOption("BiocBuildReporter.source", "bbs"), so
-options(BiocBuildReporter.source = "r-universe") switches every query
-function in this package. r-universe has no propagation_status table. For
-r-universe, useLocal is ignored: tables are read fresh once per session and
-re-read when updateLocal is TRUE.}
+\item{source}{Where build results come from:
+\describe{
+  \item{"registry"}{the Bioconductor registry build history (currently
+    r-universe builds), read through DuckDB views in the same table shape;
+    needs the duckdb and DBI packages. There is no propagation_status
+    table. useLocal is ignored: tables are read once per session and
+    re-read when updateLocal is TRUE.}
+  \item{"bbs"}{the Bioconductor Build System parquet files.}
+  \item{"all"}{both stacked into one table, with a \code{source} column
+    (\code{"BBS"} for BBS rows); propagation_status returns the BBS
+    table.}
+}
+Defaults to the current source, \code{get_build_source()}, which is
+\code{"bbs"} unless changed with \code{set_build_source()}.}
 }
 \value{
 returns a tibble.
@@ -65,14 +71,14 @@ library(dplyr)
 info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 
 \donttest{
-# the same table for r-universe builds
+# the same table from the Bioconductor registry
 if (requireNamespace("duckdb", quietly = TRUE))
-    ru_info <- get_bbs_table("info", source = "r-universe")
+    registry_info <- get_bbs_table("info", source = "registry")
 }
 
 }
 \seealso{
-get_all_bbs_tables
+get_all_bbs_tables, set_build_source
 }
 \author{
 Lori Shepherd

@@ -8,7 +8,7 @@ get_all_bbs_tables(
   assign_to_global = FALSE,
   useLocal = TRUE,
   updateLocal = FALSE,
-  source = getOption("BiocBuildReporter.source", "bbs")
+  source = get_build_source()
 )
 }
 \arguments{
@@ -23,7 +23,9 @@ a local file or read remotely.}
 files should be re-downloaded/updated. Theorically build reports are updated
 daily so the local data may be out of date if not updated.}
 
-\item{source}{"bbs" or "r-universe"; see get_bbs_table.}
+\item{source}{"registry", "bbs" or "all"; see get_bbs_table. There is no
+propagation_status table for "registry", so only build_summary and info are
+returned for it.}
 }
 \value{
 invisible. tables are cached to custom environment unless

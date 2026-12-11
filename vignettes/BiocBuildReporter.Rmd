@@ -139,25 +139,38 @@ using the argument `updateLocal=TRUE`. The default is not to update.
 info <- get_bbs_table("info", useLocal=TRUE, updateLocal=TRUE)
 ```
 
-## r-universe Build Results
+## Bioconductor Registry Build Results
 
-Build results from r-universe are available in the same table shape with
-`source = "r-universe"`, which needs the `duckdb` package. Setting the
-`BiocBuildReporter.source` option switches every function in this package,
-including the queries below.
+Build results from the Bioconductor registry (currently r-universe builds) are
+available in the same table shape with `source = "registry"`, which needs the
+`duckdb` and `DBI` packages. `source = "all"` stacks the Bioconductor Build
+System (BBS) and registry tables into one, with a `source` column telling them
+apart, for an overall history.
 
-```{r, runiverse, eval=FALSE}
-build_summary <- get_bbs_table("build_summary", source = "r-universe")
+```{r, registry, eval=FALSE}
+build_summary <- get_bbs_table("build_summary", source = "registry")
+all_builds <- get_bbs_table("build_summary", source = "all")
+```
 
-options(BiocBuildReporter.source = "r-universe")
+`set_build_source()` switches every function in this package, including the
+queries below, and loads the tables for that source. Each query function
+reports the source it is using in a message, which `suppressMessages()`
+silences. `get_build_source()` returns the current source; until it is changed
+it is `"bbs"`.
+
+```{r, registry_source, eval=FALSE}
+old <- set_build_source("registry")
+get_build_source()
 get_failing_packages()
+package_error_count("DESeq2")
+set_build_source(old)
 ```
 
 The extra columns `universe` (`bioc` is devel, `bioc-release` is release),
 `check`, `r_version`, `job` and `log_url` follow the BBS columns. `node` is an
 r-universe platform rather than a machine, `bioccheck` and `buildbin` are
-stages BBS does not have, and r-universe has no `propagation_status` table yet.
-The column mapping is documented with the
+stages BBS does not have, and the registry has no `propagation_status` table
+yet. The column mapping is documented with the
 [registry](https://github.com/seandavi/bioc-infrastructure/blob/main/packages/registry/docs/api.md#biocbuilddb-shaped-views-scriptsbbs_viewssql).
 
 

@@ -1,3 +1,17 @@
+CHANGES IN VERSION 1.4.0
+-------------------------
+
+NEW FEATURES
+
+    o 1.3.2 Read Bioconductor registry build results (currently r-universe
+    builds) in the same table shape as the BBS tables (from PR #5 by Sean
+    Davis). get_bbs_table() and get_all_bbs_tables() take a 'source'
+    argument: "registry", "bbs" or "all" (both stacked, with a 'source'
+    column). set_build_source() changes the source used by every function
+    and loads its tables; get_build_source() returns it. Query functions
+    report the source they use in a message. get_build_report() keeps the
+    buildbin and bioccheck stages.
+
 CHANGES IN VERSION 1.2.0
 -------------------------
 

@@ -59,24 +59,25 @@ remote_url_base <- "https://mghp.osn.xsede.org/bir190004-bucket01/BiocBuildRepor
     url
 }
 
-## r-universe build results, in the BBS table shape. The views are SQL over one
-## public parquet file, maintained with the registry that publishes it:
+## Bioconductor registry build results (currently r-universe builds), in the
+## BBS table shape. The views are SQL over one public parquet file, maintained
+## with the registry that publishes it:
 ## https://github.com/seandavi/bioc-infrastructure/blob/main/packages/registry/docs/api.md
 runiverse_views_url <- "https://raw.githubusercontent.com/seandavi/bioc-infrastructure/main/packages/registry/scripts/bbs_views.sql"
 
-.getRuniverseTable <- function(tblname, updateLocal){
+.getRegistryTable <- function(tblname, updateLocal){
     if (tblname == "propagation_status")
-        stop("r-universe has no propagation_status table yet", call. = FALSE)
-    key <- paste0("r-universe:", tblname)
+        stop("the registry has no propagation_status table yet", call. = FALSE)
+    key <- paste0("registry:", tblname)
     if (exists(key, envir = .bbs_cache) && !updateLocal) {
-        message(sprintf("Using cached r-universe table '%s'", tblname))
+        message(sprintf("Using cached registry table '%s'", tblname))
         return(get(key, envir = .bbs_cache))
     }
     if (!requireNamespace("duckdb", quietly = TRUE) ||
         !requireNamespace("DBI", quietly = TRUE))
-        stop("source = 'r-universe' needs the duckdb and DBI packages", call. = FALSE)
+        stop("source = 'registry' needs the duckdb and DBI packages", call. = FALSE)
 
-    message(sprintf("reading r-universe '%s' table...", tblname))
+    message(sprintf("reading registry '%s' table...", tblname))
     con <- DBI::dbConnect(duckdb::duckdb())
     on.exit(DBI::dbDisconnect(con, shutdown = TRUE))
     ## the R client does not autoload extensions
@@ -89,4 +90,36 @@ runiverse_views_url <- "https://raw.githubusercontent.com/seandavi/bioc-infrastr
     tbl <- as_tibble(DBI::dbGetQuery(con, sprintf("FROM %s", tblname)))
     assign(key, tbl, envir = .bbs_cache)
     tbl
+}
+
+## BBS and registry tables stacked, with source "BBS" on the BBS rows (the
+## registry views already carry their own source column)
+.getAllTable <- function(tblname, useLocal, updateLocal){
+    bbs <- get_bbs_table(tblname, useLocal = useLocal,
+                         updateLocal = updateLocal, source = "bbs")
+    if (tblname == "propagation_status") {
+        message("propagation_status is only available from the BBS; ",
+                "returning the BBS table")
+        return(bbs)
+    }
+    registry <- get_bbs_table(tblname, useLocal = useLocal,
+                              updateLocal = updateLocal, source = "registry")
+    if (!is.null(bbs))
+        bbs <- bbs |> mutate(source = "BBS")
+    bind_rows(bbs, registry)
+}
+
+## valid build data sources; the first is not a default, see get_build_source()
+.sources <- c("registry", "bbs", "all")
+
+.checkSource <- function(source){
+    stopifnot(is.character(source), length(source) == 1L)
+    match.arg(source, .sources)
+}
+
+## message used by every query function, so it can be silenced with
+## suppressMessages()
+.sourceMessage <- function(source = get_build_source()){
+    message(sprintf("Using build data source '%s' (see set_build_source())",
+                    source))
 }
