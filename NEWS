@@ -1,3 +1,31 @@
+CHANGES IN VERSION 1.4.0
+-------------------------
+
+NEW FEATURES
+
+    o 1.3.2 Read Bioconductor registry build results (currently r-universe
+    builds) in the same table shape as the BBS tables (from PR #5 by Sean
+    Davis). The registry history file is read from the registry API, cached
+    locally with BiocFileCache and reshaped in R; get_bioc_history() returns
+    it as published. get_bbs_table() and get_all_bbs_tables() take a 'source'
+    argument: "registry", "bbs" or "all" (both stacked, with a 'source'
+    column). set_build_source() changes the source used by every function
+    and loads its tables; get_build_source() returns it. Query functions
+    report the source they use in a message. get_build_report() keeps the
+    buildbin and bioccheck stages.
+
+    o The reshaped registry tables are saved next to the cached history file
+    and reused in later sessions until the history file changes.
+
+    o get_package_history() returns a package's build history across the
+    registry and BBS, with the git branch of each result.
+
+    o The default source is now "registry". Stacked "all" tables are kept
+    for the session and dropped when either source is re-read.
+
+    o Vignette: registry examples now run; new sections on package build
+    history across sources and on matching package versions to git commits.
+
 CHANGES IN VERSION 1.2.0
 -------------------------
 

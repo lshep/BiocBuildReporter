@@ -1,17 +1,16 @@
 Package: BiocBuildReporter
 Type: Package
 Title: Functions to process a bioconductor build report database
-Version: 1.3.1
-Description: This package reads remote parquet files that have processed Bioconductor build report logs. Users may query the tables directly for specific information or use pre-defined helper functions for common queries. The logs processed are from https://bioconductor.org/checkResults/. In the future we will extend this package out to include processing of r-universe logs.
+Version: 1.3.2
+Description: This package reads remote parquet files that have processed Bioconductor build report logs. Users may query the tables directly for specific information or use pre-defined helper functions for common queries. The logs processed are from https://bioconductor.org/checkResults/. It can also read Bioconductor registry build results (currently r-universe builds) in the same table shape, on their own or combined with the build report tables.
 Depends: R (>= 4.6.0)
-Imports: arrow, dplyr, BiocFileCache
+Imports: arrow, dplyr, BiocFileCache, jsonlite
 License: Apache License (>= 2)
 Encoding: UTF-8
-RoxygenNote: 7.3.3
 Authors@R: c(
     person(given="Sean", family="Davis", role = c("aut"), email = 'seandavi@gmail.com'),
     person(given="Lori", family="Shepherd", role = c("aut", "cre"), email = "lori.shepherd@roswellpark.org",comment=c(ORCID = "0000-0002-3242-0582")))    
-Suggests: 
+Suggests:
     BiocStyle,
     testthat (>= 3.0.0),
     knitr,
@@ -24,3 +23,4 @@ VignetteBuilder: knitr
 URL: https://github.com/lshep/BiocBuildReporter.git
 BugReports: https://github.com/lshep/BiocBuildReporter/issues
 biocViews: Software, Infrastructure
+Config/roxygen2/version: 8.1.0

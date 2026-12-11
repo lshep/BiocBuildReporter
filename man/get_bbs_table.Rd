@@ -7,7 +7,8 @@
 get_bbs_table(
   tblname = c("build_summary", "info", "propagation_status"),
   useLocal = TRUE,
-  updateLocal = FALSE
+  updateLocal = FALSE,
+  source = get_build_source()
 )
 }
 \arguments{
@@ -20,6 +21,22 @@ locally or read remotely.}
 \item{updateLocal}{A logical indicating if using locally cached files, if the
 files should be re-downloaded/updated. Theorically build reports are updated
 daily so the local data may be out of date if not updated.}
+
+\item{source}{Where build results come from:
+\describe{
+  \item{"registry"}{the Bioconductor registry build history (currently
+    r-universe builds), reshaped into the same table shape (see
+    \code{get_bioc_history} for the raw history). The history file is
+    cached locally like the BBS files, and the reshaped tables are saved
+    next to it and rebuilt only when it changes. There is no
+    propagation_status table.}
+  \item{"bbs"}{the legacy Bioconductor Build System parquet files.}
+  \item{"all"}{both stacked into one table, with a \code{source} column
+    (\code{"BBS"} for BBS rows), kept for the session once stacked;
+    propagation_status returns the BBS table.}
+}
+Defaults to the current source, \code{get_build_source()}, which is
+\code{"registry"} unless changed with \code{set_build_source()}.}
 }
 \value{
 returns a tibble.
@@ -54,10 +71,12 @@ library(dplyr)
 # all the package Lori Shepherd maintains
 info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 
+# the same table from the Bioconductor registry
+registry_info <- get_bbs_table("info", source = "registry")
 
 }
 \seealso{
-get_all_bbs_tables
+get_all_bbs_tables, set_build_source
 }
 \author{
 Lori Shepherd

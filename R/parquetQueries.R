@@ -24,6 +24,8 @@
 #' 
 get_package_release_info <- function(packagename){
 
+    .sourceMessage()
+
     stopifnot(is.character(packagename), length(packagename)==1L)
     infoTbl <- get_bbs_table("info")
     if(packagename %in% infoTbl$Package){
@@ -71,6 +73,8 @@ get_package_release_info <- function(packagename){
 #' @export
 #' 
 get_package_build_results <- function(packagename, branch="devel"){
+
+    .sourceMessage()
 
     stopifnot(is.character(packagename), length(packagename)==1L)
     stopifnot(is.character(branch), length(branch)==1L)
@@ -172,6 +176,8 @@ get_package_build_results <- function(packagename, branch="devel"){
 #' @export
 #' 
 package_error_count <- function(packagename, builder=NULL, branch=NULL){
+
+    .sourceMessage()
 
     stopifnot(is.character(packagename), length(packagename) == 1L)
     
@@ -288,6 +294,8 @@ package_error_count <- function(packagename, builder=NULL, branch=NULL){
 #' 
 package_failures_over_time <- function(packagename, builder, failure_cluster_hours = 72) {
 
+    .sourceMessage()
+
     stopifnot(is.character(packagename), length(packagename) == 1L)
     stopifnot(is.character(builder), length(builder) == 1L)
     stopifnot(is.numeric(failure_cluster_hours), length(failure_cluster_hours) == 1L)
@@ -366,7 +374,10 @@ package_failures_over_time <- function(packagename, builder, failure_cluster_hou
 #' @export
 get_latest_branches <- function(infoTbl=NULL) {
 
-    if(is.null(infoTbl)) infoTbl <- get_bbs_table("info")
+    if(is.null(infoTbl)) {
+        .sourceMessage()
+        infoTbl <- get_bbs_table("info")
+    }
 
     stopifnot("git_branch" %in% names(infoTbl), inherits(infoTbl, "data.frame"))
     
@@ -403,7 +414,10 @@ get_latest_branches <- function(infoTbl=NULL) {
 #' @export
 list_all_branches <- function(infoTbl=NULL) {
 
-    if(is.null(infoTbl)) infoTbl <- get_bbs_table("info")
+    if(is.null(infoTbl)) {
+        .sourceMessage()
+        infoTbl <- get_bbs_table("info")
+    }
 
     stopifnot("git_branch" %in% names(infoTbl), inherits(infoTbl, "data.frame"))
     
@@ -432,7 +446,10 @@ list_all_branches <- function(infoTbl=NULL) {
 #' @export
 list_all_builders <- function(summaryTbl=NULL) {
 
-    if(is.null(summaryTbl)) summaryTbl <- get_bbs_table("build_summary")
+    if(is.null(summaryTbl)) {
+        .sourceMessage()
+        summaryTbl <- get_bbs_table("build_summary")
+    }
 
     stopifnot("node" %in% names(summaryTbl), inherits(summaryTbl, "data.frame"))
     
@@ -477,6 +494,8 @@ list_all_builders <- function(summaryTbl=NULL) {
 
 get_build_report <- function(build_date = Sys.Date(), branch = NULL, builder = NULL) {
 
+    .sourceMessage()
+
     stopifnot(inherits(build_date, c("Date", "character")))
   
     summaryTbl <- get_bbs_table("build_summary")
@@ -505,7 +524,9 @@ get_build_report <- function(build_date = Sys.Date(), branch = NULL, builder = N
         ungroup() |> 
         select(Package, Version, git_branch, git_last_commit, git_last_commit_date)
   
+    ## branch comes from info; registry build_summary also carries git_branch
     daily_report <- dailyTbl |> 
+        select(-any_of("git_branch")) |>
         inner_join(info_filtered, by = c("package" = "Package", "version" = "Version"))
   
     if (!is.null(builder)) {
@@ -515,7 +536,7 @@ get_build_report <- function(build_date = Sys.Date(), branch = NULL, builder = N
             return(NULL)
         }
     }
-    stage_levels <- c("install", "buildsrc", "checksrc")
+    stage_levels <- c("install", "buildsrc", "checksrc", "buildbin", "bioccheck")
     
     daily_report <- daily_report |> 
         mutate(stage = factor(stage, levels = stage_levels),
@@ -557,6 +578,8 @@ get_build_report <- function(build_date = Sys.Date(), branch = NULL, builder = N
 #' @export
 get_failing_packages <- function(branch = NULL, builder = NULL) {
 
+    .sourceMessage()
+
     summaryTbl <- get_bbs_table("build_summary")
     infoTbl <- get_bbs_table("info")
   
@@ -573,8 +596,10 @@ get_failing_packages <- function(branch = NULL, builder = NULL) {
         ungroup() |> 
         select(Package, Version, git_branch)
   
+    ## branch comes from info; registry build_summary also carries git_branch
     failures <- summaryTbl |> 
         filter(status %in% c("ERROR", "TIMEOUT")) |> 
+        select(-any_of("git_branch")) |>
         inner_join(info_filtered,
                    by = c("package" = "Package", "version" = "Version"),
                    relationship = "many-to-many")

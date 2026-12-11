@@ -50,13 +50,29 @@
 #' files should be re-downloaded/updated. Theorically build reports are updated
 #' daily so the local data may be out of date if not updated.
 #'
+#' @param source Where build results come from:
+#' \describe{
+#'   \item{"registry"}{the Bioconductor registry build history (currently
+#'     r-universe builds), reshaped into the same table shape (see
+#'     \code{get_bioc_history} for the raw history). The history file is
+#'     cached locally like the BBS files, and the reshaped tables are saved
+#'     next to it and rebuilt only when it changes. There is no
+#'     propagation_status table.}
+#'   \item{"bbs"}{the legacy Bioconductor Build System parquet files.}
+#'   \item{"all"}{both stacked into one table, with a \code{source} column
+#'     (\code{"BBS"} for BBS rows), kept for the session once stacked;
+#'     propagation_status returns the BBS table.}
+#' }
+#' Defaults to the current source, \code{get_build_source()}, which is
+#' \code{"registry"} unless changed with \code{set_build_source()}.
+#'
 #' @return returns a tibble. 
 #'
 #' @author Lori Shepherd
 #'
 #' @aliases get_bbs_table
 #'
-#' @seealso get_all_bbs_tables
+#' @seealso get_all_bbs_tables, set_build_source
 #' 
 #' @examples
 #' info <- get_bbs_table("info")
@@ -66,17 +82,33 @@
 #' # all the package Lori Shepherd maintains
 #' info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 #'
+#' # the same table from the Bioconductor registry
+#' registry_info <- get_bbs_table("info", source = "registry")
 #'
 #' @export
 get_bbs_table <- function(tblname=c("build_summary", "info",
                                     "propagation_status"),
                           useLocal=TRUE,
-                          updateLocal=FALSE){
+                          updateLocal=FALSE,
+                          source=get_build_source()){
     
     tblname <- match.arg(tblname)
+    source <- .checkSource(source)
     stopifnot(is.logical(useLocal), length(useLocal)==1L,
               is.logical(updateLocal), length(updateLocal)==1L)
-    
+
+    if (source == "registry")
+        return(.getRegistryTable(tblname, useLocal, updateLocal))
+    if (source == "all")
+        return(.getAllTable(tblname, useLocal, updateLocal))
+
+    .readTable(tblname, useLocal, updateLocal)
+}
+
+## read a parquet file (session cache, then BiocFileCache, then remote);
+## shared by the BBS tables and get_bioc_history()
+.readTable <- function(tblname, useLocal, updateLocal){
+
     if (exists(tblname, envir = .bbs_cache) & !updateLocal & useLocal) {
         message(sprintf("Using cached table '%s'", tblname))
         return(get(tblname, envir = .bbs_cache))
@@ -98,6 +130,8 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
     
     if (!is.null(tbl)) {
         assign(tblname, tbl, envir = .bbs_cache)
+        ## a stacked "all" table built from the old copy is now stale
+        suppressWarnings(rm(list = paste0("all:", tblname), envir = .bbs_cache))
     }
   
     tbl
@@ -117,6 +151,10 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
 #' @param updateLocal A logical indicating if using locally cached files, if the
 #' files should be re-downloaded/updated. Theorically build reports are updated
 #' daily so the local data may be out of date if not updated.
+#'
+#' @param source "registry", "bbs" or "all"; see get_bbs_table. There is no
+#' propagation_status table for "registry", so only build_summary and info are
+#' returned for it.
 #'
 #' @return invisible. tables are cached to custom environment unless
 #' assign_to_global is TRUE.
@@ -154,17 +192,35 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
 #' @export 
 get_all_bbs_tables <- function(assign_to_global = FALSE,
                                useLocal=TRUE,
-                               updateLocal=FALSE) {
+                               updateLocal=FALSE,
+                               source=get_build_source()) {
 
     stopifnot(is.logical(assign_to_global), length(assign_to_global)==1L,
               is.logical(useLocal), length(useLocal)==1L,
               is.logical(updateLocal), length(updateLocal)==1L)
     
+    source <- .checkSource(source)
     table_names <- c("build_summary", "info", "propagation_status")
+    if (source == "registry") # no propagation data yet
+        table_names <- c("build_summary", "info")
     tables <- list()
+
+    ## both registry tables come from one history file: refresh it once here
+    ## rather than once per table
+    registryUpdate <- updateLocal
+    if (updateLocal && source != "bbs") {
+        get_bioc_history(useLocal = useLocal, updateLocal = TRUE)
+        registryUpdate <- FALSE
+    }
   
     for (tblname in table_names) {
-        tbl <- get_bbs_table(tblname, useLocal=useLocal, updateLocal=updateLocal)
+        tbl <- switch(source,
+            bbs = get_bbs_table(tblname, useLocal=useLocal,
+                                updateLocal=updateLocal, source="bbs"),
+            registry = get_bbs_table(tblname, useLocal=useLocal,
+                                     updateLocal=registryUpdate,
+                                     source="registry"),
+            all = .getAllTable(tblname, useLocal, updateLocal, registryUpdate))
         tables[[tblname]] <- tbl
         
         if (assign_to_global && !is.null(tbl)) {
