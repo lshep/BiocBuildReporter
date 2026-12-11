@@ -162,3 +162,53 @@ test_that("set_build_source and get_build_source", {
     fail <- suppressMessages(get_failing_packages("devel", "linux-devel-x86_64"))
     expect_true(all(fail$git_branch == "devel"))
 })
+
+test_that("registry tables are saved and reused across sessions", {
+    skip_if_offline()
+    bs <- suppressMessages(get_bbs_table("build_summary", source = "registry"))
+    files <- .registryTableFiles()
+    expect_true(all(file.exists(unlist(files[c("build_summary", "info", "stamp")]))))
+    expect_identical(readLines(files$stamp), .historyStamp())
+
+    # a new session: nothing in the session cache, tables read from disk
+    .clearRegistryTables()
+    expect_message(bs2 <- get_bbs_table("build_summary", source = "registry"),
+                   "Reading saved registry")
+    expect_equal(bs2, bs, ignore_attr = TRUE)
+
+    # tables built from a different history file are not reused
+    writeLines("not-the-history-md5", files$stamp)
+    .clearRegistryTables()
+    expect_null(.readRegistryTables())
+    expect_message(get_bbs_table("info", source = "registry"),
+                   "building registry")
+    expect_identical(readLines(files$stamp), .historyStamp())
+})
+
+test_that("get_package_history", {
+    skip_if_offline()
+    expect_error(get_package_history())
+    expect_error(get_package_history(c("BiocFileCache", "AnnotationHub")))
+    expect_error(get_package_history("BiocFileCache", source = "bogus"))
+    expect_null(suppressMessages(get_package_history("NotAValidPackage")))
+    expect_message(get_package_history("BiocFileCache"),
+                   "Using build data source 'all'")
+
+    ph <- suppressMessages(get_package_history("BiocFileCache"))
+    expect_setequal(unique(ph$source), c("BBS", "r-universe"))
+    expect_identical(names(ph)[1:4], c("source", "package", "version", "git_branch"))
+    expect_true(all(ph$package == "BiocFileCache"))
+    expect_false(any(is.na(ph$git_branch)))
+    expect_false(is.unsorted(rev(ph$endedat)))
+    expect_true(all(is.na(ph$job[ph$source == "BBS"])))
+
+    reg <- suppressMessages(get_package_history("BiocFileCache", branch = "devel",
+                                                source = "registry"))
+    expect_true(all(reg$source == "r-universe"))
+    expect_true(all(reg$git_branch == "devel"))
+
+    bbs <- suppressMessages(get_package_history("BiocFileCache", source = "bbs"))
+    expect_true(all(bbs$source == "BBS"))
+    expect_null(suppressMessages(get_package_history("BiocFileCache",
+                                                     branch = "NotABranch")))
+})

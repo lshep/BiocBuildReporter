@@ -86,8 +86,10 @@ registry_tables <- c(package_changes = paste0(registry_api_base,
 
 ## internal helpers for the Bioconductor registry source
 
-## registry table ("build_summary" or "info") in the BBS shape, built from the
-## locally cached history file and kept for the session as "registry:<table>"
+## registry table ("build_summary" or "info") in the BBS shape. Looked up in
+## the session cache, then (when useLocal) in the tables saved on disk next to
+## the cached history file, and only otherwise built from the history; kept for
+## the session as "registry:<table>"
 .getRegistryTable <- function(tblname, useLocal=TRUE, updateLocal=FALSE){
     if (tblname == "propagation_status")
         stop("the registry has no propagation_status table yet", call. = FALSE)
@@ -99,14 +101,65 @@ registry_tables <- c(package_changes = paste0(registry_api_base,
         return(get(key, envir = .bbs_cache))
     }
 
-    changes <- .registryChanges(useLocal, updateLocal)
-    if (is.null(changes))
-        return(NULL)
-    message("building registry build_summary and info tables...")
-    tbls <- .registryReshape(changes)
+    if (updateLocal)
+        get_bioc_history(useLocal = useLocal, updateLocal = TRUE)
+    tbls <- if (useLocal) .readRegistryTables() else NULL
+    if (is.null(tbls)) {
+        changes <- .registryChanges(useLocal, updateLocal = FALSE)
+        if (is.null(changes))
+            return(NULL)
+        message("building registry build_summary and info tables...")
+        tbls <- .registryReshape(changes)
+        if (useLocal)
+            .writeRegistryTables(tbls)
+    }
     assign("registry:build_summary", tbls$build_summary, envir = .bbs_cache)
     assign("registry:info", tbls$info, envir = .bbs_cache)
     tbls[[tblname]]
+}
+
+## reshaped registry tables saved next to the cached history file, with the
+## md5 of the history file they were built from
+.registryTableFiles <- function(){
+    dir <- file.path(.getCacheLocation(), "registry_tables")
+    list(dir = dir,
+         build_summary = file.path(dir, "build_summary.parquet"),
+         info = file.path(dir, "info.parquet"),
+         stamp = file.path(dir, "history.md5"))
+}
+
+## md5 of the locally cached history file (downloaded if not yet cached)
+.historyStamp <- function(){
+    path <- suppressMessages(.getUrl("package_changes", useLocal = TRUE,
+                                     updateLocal = FALSE))
+    unname(tools::md5sum(path))
+}
+
+## saved tables, or NULL if missing or built from a different history file
+.readRegistryTables <- function(){
+    files <- .registryTableFiles()
+    if (!all(file.exists(unlist(files[c("build_summary", "info", "stamp")]))))
+        return(NULL)
+    if (!identical(readLines(files$stamp, warn = FALSE), .historyStamp()))
+        return(NULL)
+    message("Reading saved registry build_summary and info tables")
+    tryCatch(
+        list(build_summary = arrow::read_parquet(files$build_summary),
+             info = arrow::read_parquet(files$info)),
+        error = function(e) NULL)
+}
+
+.writeRegistryTables <- function(tbls){
+    files <- .registryTableFiles()
+    tryCatch({
+        dir.create(files$dir, recursive = TRUE, showWarnings = FALSE)
+        arrow::write_parquet(tbls$build_summary, files$build_summary)
+        arrow::write_parquet(tbls$info, files$info)
+        writeLines(.historyStamp(), files$stamp)
+    }, error = function(e)
+        warning("could not save registry tables: ", conditionMessage(e),
+                call. = FALSE))
+    invisible(NULL)
 }
 
 ## tables derived from the history file; cleared when the history is re-read

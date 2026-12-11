@@ -66,3 +66,87 @@ get_bioc_history <- function(useLocal=TRUE, updateLocal=FALSE){
     }
     tbl
 }
+
+
+#' @title Get the overall build history of a package
+#'
+#' @description Get every recorded build result for a package from the
+#' Bioconductor registry and the Bioconductor Build System (BBS), with the git
+#' branch each result belongs to, newest first.
+#'
+#' @details Registry results carry their own git branch; BBS results get theirs
+#' from the BBS info table, by package version. The two systems differ:
+#' registry \code{node} values are platform configurations (e.g.
+#' \code{linux-devel-x86_64}) and packages are built when they change, while BBS
+#' \code{node} values are build machines and packages were built nightly. The
+#' registry history starts in August 2026. Use the \code{source} column to tell
+#' them apart.
+#'
+#' @param packagename a single valid Bioconductor package name
+#' @param branch optional git branch(es) to keep (eg. 'devel', 'RELEASE_3_24')
+#' @param source "all" (default), "registry" or "bbs"
+#'
+#' @return tibble with columns source, package, version, git_branch, node,
+#' stage, status, startedat, endedat, universe, check, r_version, job and
+#' log_url (the last five are NA for BBS rows), or NULL if the package is not
+#' found
+#'
+#' @author Lori Shepherd
+#'
+#' @aliases get_package_history
+#'
+#' @seealso get_bbs_table, set_build_source, get_package_build_results
+#'
+#' @examples
+#' get_package_history("BiocFileCache")
+#' get_package_history("BiocFileCache", branch = "devel", source = "registry")
+#'
+#' @export
+get_package_history <- function(packagename, branch = NULL,
+                                source = c("all", "registry", "bbs")){
+
+    stopifnot(is.character(packagename), length(packagename) == 1L)
+    stopifnot(is.null(branch) || is.character(branch))
+    source <- match.arg(source)
+    .sourceMessage(source)
+
+    builds <- list()
+    if (source %in% c("all", "registry")) {
+        registry <- get_bbs_table("build_summary", source = "registry")
+        builds$registry <- registry[registry$package == packagename, ]
+    }
+    if (source %in% c("all", "bbs")) {
+        bbs <- get_bbs_table("build_summary", source = "bbs")
+        bbs <- bbs[bbs$package == packagename, ]
+        bbsBranch <- get_bbs_table("info", source = "bbs") |>
+            filter(Package == packagename) |>
+            group_by(Version) |>
+            slice_max(git_last_commit_date, n = 1, with_ties = FALSE) |>
+            ungroup() |>
+            select(version = Version, git_branch)
+        builds$bbs <- bbs |>
+            mutate(source = "BBS") |>
+            left_join(bbsBranch, by = "version")
+    }
+    builds <- bind_rows(builds)
+
+    if (nrow(builds) == 0L) {
+        message(sprintf("Package: '%s' Not Found.\n  Please check spelling and capitalization",
+                        packagename))
+        return(NULL)
+    }
+    if (!is.null(branch)) {
+        builds <- builds |> filter(git_branch %in% branch)
+        if (nrow(builds) == 0L) {
+            message(sprintf("No build results for '%s' on branch(es): %s",
+                            packagename, paste(branch, collapse = ", ")))
+            return(NULL)
+        }
+    }
+
+    builds |>
+        select(source, package, version, git_branch, node, stage, status,
+               startedat, endedat, any_of(c("universe", "check", "r_version",
+                                            "job", "log_url"))) |>
+        arrange(desc(endedat))
+}

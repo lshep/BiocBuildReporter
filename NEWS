@@ -14,6 +14,15 @@ NEW FEATURES
     report the source they use in a message. get_build_report() keeps the
     buildbin and bioccheck stages.
 
+    o The reshaped registry tables are saved next to the cached history file
+    and reused in later sessions until the history file changes.
+
+    o get_package_history() returns a package's build history across the
+    registry and BBS, with the git branch of each result.
+
+    o Vignette: registry examples now run; new sections on package build
+    history across sources and on matching package versions to git commits.
+
 CHANGES IN VERSION 1.2.0
 -------------------------
 
