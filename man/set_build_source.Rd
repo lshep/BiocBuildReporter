@@ -34,15 +34,19 @@ through them by every query function (for example
 \code{get_failing_packages} or \code{package_error_count}); each query
 function reports the source it is using in a message, which can be silenced
 with \code{suppressMessages()}. Until it is set, the source is
-\code{"bbs"}.
+\code{"registry"}.
+
+Most users only need \code{"registry"}, the current build history; packages
+added to Bioconductor after August 2026 have no BBS history. The legacy BBS
+tables (a much larger download) are for a full historical view.
 
 The sources are:
 \describe{
   \item{"registry"}{the Bioconductor registry build history, in the same
     table shape as the BBS tables. There is no propagation_status table.}
-  \item{"bbs"}{the Bioconductor Build System tables.}
+  \item{"bbs"}{the legacy Bioconductor Build System tables.}
   \item{"all"}{both stacked, with a \code{source} column telling them
-    apart.}
+    apart. The stacked tables are kept for the session.}
 }
 
 After changing the source, \code{set_build_source} loads the tables for it

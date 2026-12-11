@@ -130,12 +130,12 @@ test_that("all source stacks BBS and registry", {
 test_that("set_build_source and get_build_source", {
     old <- options(BiocBuildReporter.source = NULL)
     on.exit(options(old))
-    expect_identical(get_build_source(), "bbs")
+    expect_identical(get_build_source(), "registry")
     expect_error(set_build_source("NotValid"))
     expect_error(set_build_source())
 
     prev <- set_build_source("bbs")
-    expect_identical(prev, "bbs")
+    expect_identical(prev, "registry")
     expect_identical(get_build_source(), "bbs")
     expect_true(all(c("build_summary", "info", "propagation_status") %in%
                     ls(.bbs_cache)))
@@ -211,4 +211,27 @@ test_that("get_package_history", {
     expect_true(all(bbs$source == "BBS"))
     expect_null(suppressMessages(get_package_history("BiocFileCache",
                                                      branch = "NotABranch")))
+})
+
+test_that("stacked all tables are kept for the session", {
+    skip_if_offline()
+    BiocBuildReporter:::.clearRegistryTables()
+    a1 <- suppressMessages(get_bbs_table("info", source = "all"))
+    expect_true(exists("all:info", envir = BiocBuildReporter:::.bbs_cache))
+    expect_message(a2 <- get_bbs_table("info", source = "all"),
+                   "Using cached table 'all:info'")
+    expect_identical(a1, a2)
+    expect_setequal(unique(a2$source), c("BBS", "r-universe"))
+
+    # re-reading either source drops the stacked table
+    suppressMessages(get_bbs_table("info", source = "bbs", updateLocal = TRUE))
+    expect_false(exists("all:info", envir = BiocBuildReporter:::.bbs_cache))
+    suppressMessages(get_bbs_table("info", source = "all"))
+    BiocBuildReporter:::.clearRegistryTables()
+    expect_false(exists("all:info", envir = BiocBuildReporter:::.bbs_cache))
+
+    # propagation_status is not stacked
+    suppressMessages(get_bbs_table("propagation_status", source = "all"))
+    expect_false(exists("all:propagation_status",
+                        envir = BiocBuildReporter:::.bbs_cache))
 })

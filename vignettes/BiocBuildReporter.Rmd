@@ -25,23 +25,32 @@ knitr::opts_chunk$set(
 
 # Background
 
-The BiocBuildReporter package provides access to years of Bioconductor build
-system data, representing a comprehensive record of package builds across:
+The BiocBuildReporter package provides access to Bioconductor build results
+from two sources:
+
+- the **Bioconductor registry**, the current build history (currently
+  r-universe builds, starting in August 2026), and
+- the legacy **Bioconductor Build System (BBS)**, with years of nightly build
+  reports going back to 2021.
+
+Together they give a record of package builds across:
 
 - **Thousands of packages** in the Bioconductor ecosystem
 - **Multiple R versions** spanning several years of development
 - **Multiple platforms** including Linux, macOS, and Windows
-- **Different build stages** (install, build, check)
+- **Different build stages** (install, build, check, binary builds and
+  BiocCheck)
 
-The Bioconductor build system runs regularly, testing all packages to ensure
-they meet quality standards and work correctly across different platforms. This
-dataset captures the results of these builds, including:
+Bioconductor builds all packages regularly to ensure they meet quality
+standards and work correctly across different platforms. The registry builds a
+package whenever it changes; the BBS built every package nightly. Both sources
+capture the results of these builds, including:
 
-- Build status (OK, WARNING, ERROR, TIMEOUT)
+- Build status (OK, WARNINGS, ERROR, and TIMEOUT for the BBS)
 - Package version information
 - Git commit information
 - Maintainer details
-- Propagation status to the community
+- Propagation status to the community (BBS only)
 
 This vignette demonstrates how to use BiocBuildReporter functions to explore and
 analyze this rich dataset to understand:
@@ -51,14 +60,13 @@ analyze this rich dataset to understand:
 - Package growth over time
 - Common failure patterns
 
-The Bioconductor Build Report Logs are being processed by
-[BiocBuildDB](https://github.com/seandavi/BiocBuildDB). The BiocBuildDB creates
-parquet files read by this package for analysis.
-
-The package also reads the build history published by the Bioconductor
-registry (currently r-universe builds, starting in August 2026), in the same
-table shape. Every function can use either source, or both combined, as shown
-in [Bioconductor Registry Build Results](#bioconductor-registry-build-results).
+The registry publishes its build history through the
+[registry API](https://github.com/seandavi/bioc-infrastructure/blob/main/packages/registry/docs/api.md),
+which this package reshapes into the same table shape as the BBS tables. The
+BBS Build Report Logs were processed by
+[BiocBuildDB](https://github.com/seandavi/BiocBuildDB), which creates the
+parquet files read by this package. Every function can use either source, or
+both combined; see [Choosing a Data Source](#choosing-a-data-source).
 
 # Installation and Loading
 
@@ -92,7 +100,7 @@ Every function in this package reads build results from one of three sources:
 
 - `"registry"`: the Bioconductor registry build history (currently r-universe
   builds, starting in August 2026)
-- `"bbs"`: the Bioconductor Build System (BBS) tables
+- `"bbs"`: the legacy Bioconductor Build System (BBS) tables
 - `"all"`: both stacked into one table, with a `source` column telling them
   apart
 
@@ -102,21 +110,22 @@ packages that want a full historical view from before the registry started.
 **Packages added to Bioconductor after August 2026 have no BBS history, so they
 can safely use `"registry"`.**
 
-`get_build_source()` returns the current source, and `set_build_source()`
-changes it for every function in this package and loads the tables for that
-source. It can be called at any time:
+The default source is `"registry"`. `get_build_source()` returns the current
+source, and `set_build_source()` changes it for every function in this package
+and loads the tables for that source. It can be called at any time:
 
 ```{r, current_source}
 get_build_source()
 ```
 
 ```{r, set_source_options, eval=FALSE}
-set_build_source("registry") # current build history; enough for most users
+set_build_source("registry") # the default; enough for most users
 set_build_source("bbs")      # legacy BBS tables only
 ```
 
 This vignette uses `"all"`, so the examples can show the longer history of
-packages that were built by the BBS before the registry started:
+packages that were built by the BBS before the registry started. The two
+sources are stacked once and then kept for the session:
 
 ```{r, set_source}
 set_build_source("all")
@@ -131,9 +140,8 @@ the setting.
 
 ## Getting All Available Tables
 
-The simplest way to start is to download all available data tables. The
-`get_all_bbs_tables()` function retrieves all three parquet files containing
-Bioconductor build data:
+The simplest way to start is to download all available data tables for the
+current source with `get_all_bbs_tables()`:
 
 ```{r, get_all_tables}
 # Download all available tables
@@ -141,11 +149,18 @@ Bioconductor build data:
 get_all_bbs_tables()
 ```
 
-The function downloads three tables:
+The tables are:
 
 1. **build_summary**: Results of each build stage for every package
 2. **info**: Package metadata including version, maintainer, and git information
-3. **propagation_status**: Information about package propagation to the community
+3. **propagation_status**: Information about package propagation to the
+   community. This table comes from the BBS only; the registry does not have
+   one yet, so with `"registry"` only the first two tables are returned, and
+   with `"all"` it is the BBS table.
+
+The registry tables are built from a single history file, which is downloaded
+once (about 43 MB). The BBS `build_summary` file is much larger (about 260 MB),
+which is the main reason most users will prefer `"registry"`.
 
 ## Getting Individual Tables
 
@@ -158,7 +173,7 @@ build_summary <- get_bbs_table("build_summary")
 # Get the info table
 info <- get_bbs_table("info")
 
-# Get the propagation status table
+# Get the propagation status table (BBS only)
 propagation_status <- get_bbs_table("propagation_status")
 ```
 
@@ -171,13 +186,14 @@ The package allows the option to either download locally and read from a locally
 saved BiocFileCache, or to read files remotely. The default is to download
 locally and use a cached version of the files for analysis. To read remotely,
 calls to `get_bbs_table` or `get_all_bbs_tables` should be altered to use the
-argument `useLocal=FALSE`.
+argument `useLocal=FALSE`. For the registry, this reads the history file from
+the registry API and rebuilds its tables rather than using the saved copies.
 
 ```{r, read_remote}
 info <- get_bbs_table("info", useLocal=FALSE)
 ```
 
-Bioconductor devel reports are daily, meaning cached data can get out of date
+Both sources are updated daily, meaning cached data can get out of date
 quickly. If using locally cached data, you can update/re-download the files
 using the argument `updateLocal=TRUE`. The default is not to update.
 
@@ -224,16 +240,20 @@ get_build_source()
 The extra columns `universe` (`bioc` is devel, `bioc-release` is release),
 `git_branch`, `check`, `r_version`, `job` and `log_url` follow the BBS
 columns. `node` is an
-r-universe platform rather than a machine, `bioccheck` and `buildbin` are
-stages BBS does not have, and the registry has no `propagation_status` table
-yet. The column mapping is documented with the
+r-universe platform rather than a machine, `bioccheck` is a stage the BBS does
+not have (and the registry has no `install` stage), and the registry has no
+`propagation_status` table yet. The column mapping is documented with the
 [registry](https://github.com/seandavi/bioc-infrastructure/blob/main/packages/registry/docs/api.md#biocbuilddb-shaped-views-scriptsbbs_viewssql).
 
 
 # Package-Specific Queries
 
 This section shows usage of BiocBuildReporter provided helper functions for
-package specific analysis.
+package specific analysis. They use the current source (`"all"` in this
+vignette). The examples name BBS build machines such as `nebbiolo2` and
+releases from before the registry started, such as `RELEASE_3_22`; registry
+platforms such as `linux-devel-x86_64` can be given the same way.
+`list_all_builders()` and `get_latest_branches()` list the values available.
 
 ## Package Release Information
 
@@ -248,7 +268,8 @@ bfc_releases
 
 This shows:
 
-- Package versions across different Bioconductor releases
+- Package versions across different Bioconductor releases (the registry only
+  covers devel and the current release, from August 2026)
 - Git branches (devel, RELEASE_3_22, etc.)
 - Git commit hashes
 - Last commit dates
@@ -270,10 +291,12 @@ get_package_build_results("BiocFileCache", branch="RELEASE_3_22")
 
 This shows:
 
-- Node (builder machine name)
-- Build stage (install, build, check)
+- Node (BBS build machine such as `nebbiolo2`, or registry platform such as
+  `linux-devel-x86_64`)
+- Build stage (`install`, `buildsrc`, `checksrc`, `buildbin`, and `bioccheck`
+  for the registry)
 - Package version
-- Build status (OK, WARNING, ERROR, TIMEOUT)
+- Build status (OK, WARNINGS, ERROR, and TIMEOUT for the BBS)
 - Date of completion
 - Git branch
 - Git commit hashes
@@ -305,9 +328,11 @@ bfc_errors_builder
 
 This returns:
 
-- Node (builder machine name)
+- Node (BBS build machine such as `nebbiolo2`, or registry platform such as
+  `linux-devel-x86_64`)
 - Package version
-- Build stage (install, build, check)
+- Build stage (`install`, `buildsrc`, `checksrc`, `buildbin`, and `bioccheck`
+  for the registry)
 - Total number of runs
 - Total number of errors
 - Git branch
@@ -349,8 +374,10 @@ This shows:
 This is useful to track the length of failure events to determine if it is
 intermittent or consistent. The grouping of events is given as an argument, in
 this example we used 24 hours. This is to account for branches having different
-build cadenances and allowing sequential builds to be potentially grouped
-together.
+build cadences and allowing sequential builds to be potentially grouped
+together. The BBS built every package nightly, while the registry builds a
+package when it changes, so registry failure episodes often have fewer
+failures spread over a longer time.
 
 ## Package Build History Across Sources
 
@@ -439,7 +466,11 @@ get_bbs_table("info", source = "all") |>
 # Exploratory Data Analysis
 
 This section provides examples of utilizing the report tables for broader
-analysis and queries.
+analysis and queries. With `"all"`, the tables combine both sources; the
+`source` column (`"BBS"` or `"r-universe"`) can be used to compare them or to
+analyse one at a time. Keep in mind that the BBS covers years of nightly
+builds, so it dominates counts over time, while the registry starts in August
+2026 and records a build only when a package changes.
 
 ## Package Growth Over Time
 
@@ -673,21 +704,25 @@ broader analysis.
 
 The `get_build_report()` function will retrieve the Bioconductor Build Report
 for any given day. Optionally you may specify a specific Bioconductor git branch
-or build machine name to filter further.
+or builder (a BBS build machine or a registry platform) to filter further. For
+the BBS this is the nightly report; the registry builds a package when it
+changes, so its report for a day lists the packages built that day.
 
 ```{r, get_build_report}
 # Retrieves the build report for all packages on December 29, 2025
-# Filtering also for RELEASE_3_22 branch and linux "nebbiolo1" build machine
+# Filtering also for RELEASE_3_22 branch and linux "nebbiolo2" build machine
 get_build_report("2025-12-29", branch="RELEASE_3_22", builder="nebbiolo2")
 ```
 
 This shows:
 
 - Package name
-- Node (builder machine name)
-- Build stage (install, build, check)
+- Node (BBS build machine such as `nebbiolo2`, or registry platform such as
+  `linux-devel-x86_64`)
+- Build stage (`install`, `buildsrc`, `checksrc`, `buildbin`, and `bioccheck`
+  for the registry)
 - Package version
-- Status of stage (OK, WARNING, ERROR, TIMEOUT)
+- Status of stage (OK, WARNINGS, ERROR, and TIMEOUT for the BBS)
 - Time started
 - Time completed
 - Command utilized to initiate run
@@ -702,11 +737,12 @@ day for any given builder and branch.
 ## Get List of Failing Packages
 
 The `get_failing_packages()` function will return a list of all the currently
-failing packages for a given branch and build machine name:
+failing packages for a given branch and builder (a BBS build machine or a
+registry platform):
 
 ```{r, get_failing_packages}
 # returns all failing packages for RELEASE_3_22 branch
-# for build machine nebbolo2
+# for build machine nebbiolo2
 get_failing_packages("RELEASE_3_22", "nebbiolo2")
 ```
 
@@ -715,9 +751,11 @@ This shows:
 - Git branch
 - Package name
 - Package version
-- Node (builder machine name)
-- Build stages (install, build, check)
-- Build statuses (OK, WARNING, ERROR, TIMEOUT)
+- Node (BBS build machine such as `nebbiolo2`, or registry platform such as
+  `linux-devel-x86_64`)
+- Build stages (`install`, `buildsrc`, `checksrc`, `buildbin`, and `bioccheck`
+  for the registry)
+- Build statuses (OK, WARNINGS, ERROR, and TIMEOUT for the BBS)
 
 This gives a quick list of all failing packages. If querying the currently
 active Bioconductor branches (see `get_latest_branches()`), maintainers of these
@@ -726,15 +764,16 @@ removal from Bioconductor.
 
 # Conclusion
 
-The BiocBuildReporter package provides powerful tools for analyzing Bioconductor build system data. This vignette demonstrated:
+The BiocBuildReporter package provides powerful tools for analyzing Bioconductor build data from the registry and the legacy Build System. This vignette demonstrated:
 
-1. **Data Access**: Using `get_bbs_table()` and `get_all_bbs_tables()` to retrieve build data
-2. **Package-Specific Queries**: Using `get_package_release_info()`, `get_package_build_results()`, `package_error_count()` and `package_failures_over_time()` to analyze individual packages
-3. **Exploratory Analysis**: Examining package growth, build statuses, platform differences, and temporal patterns
-4. **Bioconductor Report Overview**: Using `get_build_report()` and `get_failing_packages()`
-5. **Bioconductor Registry Build Results**: Using `source = "registry"` or `"all"`, `set_build_source()`, `get_bioc_history()` and `get_package_history()`, and matching package versions to git commits
+1. **Choosing a Data Source**: Using `set_build_source()` and `get_build_source()` to work with `"registry"` (the default), `"bbs"` or `"all"`
+2. **Data Access**: Using `get_bbs_table()` and `get_all_bbs_tables()` to retrieve build data
+3. **Package-Specific Queries**: Using `get_package_release_info()`, `get_package_build_results()`, `package_error_count()` and `package_failures_over_time()` to analyze individual packages
+4. **Exploratory Analysis**: Examining package growth, build statuses, platform differences, and temporal patterns
+5. **Bioconductor Report Overview**: Using `get_build_report()` and `get_failing_packages()`
+6. **Bioconductor Registry Build Results**: Using `source = "registry"` or `"all"`, `set_build_source()`, `get_bioc_history()` and `get_package_history()`, and matching package versions to git commits
 
-This dataset can help package developers, maintainers, and the Bioconductor community to:
+These data can help package developers, maintainers, and the Bioconductor community to:
 
 - Monitor package build health
 - Identify platform-specific issues

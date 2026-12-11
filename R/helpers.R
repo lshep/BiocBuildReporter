@@ -165,7 +165,8 @@ registry_tables <- c(package_changes = paste0(registry_api_base,
 ## tables derived from the history file; cleared when the history is re-read
 .clearRegistryTables <- function(){
     suppressWarnings(rm(list = c("registry:changes", "registry:build_summary",
-                                 "registry:info"), envir = .bbs_cache))
+                                 "registry:info", "all:build_summary",
+                                 "all:info"), envir = .bbs_cache))
 }
 
 ## history rows still present (not removals), with git_branch; kept per session
@@ -320,8 +321,16 @@ registry_tables <- c(package_changes = paste0(registry_api_base,
 
 ## BBS and registry tables stacked, with source "BBS" on the BBS rows (the
 ## registry tables already carry their own source column)
+## The stacked table is kept for the session as "all:<table>", so the two
+## sources are combined once; it is dropped when either source is re-read.
 .getAllTable <- function(tblname, useLocal, updateLocal,
                          registryUpdate = updateLocal){
+    key <- paste0("all:", tblname)
+    if (tblname != "propagation_status" && exists(key, envir = .bbs_cache) &&
+        useLocal && !updateLocal && !registryUpdate) {
+        message(sprintf("Using cached table '%s'", key))
+        return(get(key, envir = .bbs_cache))
+    }
     bbs <- get_bbs_table(tblname, useLocal = useLocal,
                          updateLocal = updateLocal, source = "bbs")
     if (tblname == "propagation_status") {
@@ -333,7 +342,10 @@ registry_tables <- c(package_changes = paste0(registry_api_base,
                               updateLocal = registryUpdate, source = "registry")
     if (!is.null(bbs))
         bbs <- bbs |> mutate(source = "BBS")
-    bind_rows(bbs, registry)
+    tbl <- bind_rows(bbs, registry)
+    if (useLocal && !is.null(bbs) && !is.null(registry))
+        assign(key, tbl, envir = .bbs_cache)
+    tbl
 }
 
 ## valid build data sources; the first is not a default, see get_build_source()

@@ -55,15 +55,16 @@
 #'   \item{"registry"}{the Bioconductor registry build history (currently
 #'     r-universe builds), reshaped into the same table shape (see
 #'     \code{get_bioc_history} for the raw history). The history file is
-#'     cached locally like the BBS files; the reshaped tables are built once
-#'     per session. There is no propagation_status table.}
-#'   \item{"bbs"}{the Bioconductor Build System parquet files.}
+#'     cached locally like the BBS files, and the reshaped tables are saved
+#'     next to it and rebuilt only when it changes. There is no
+#'     propagation_status table.}
+#'   \item{"bbs"}{the legacy Bioconductor Build System parquet files.}
 #'   \item{"all"}{both stacked into one table, with a \code{source} column
-#'     (\code{"BBS"} for BBS rows); propagation_status returns the BBS
-#'     table.}
+#'     (\code{"BBS"} for BBS rows), kept for the session once stacked;
+#'     propagation_status returns the BBS table.}
 #' }
 #' Defaults to the current source, \code{get_build_source()}, which is
-#' \code{"bbs"} unless changed with \code{set_build_source()}.
+#' \code{"registry"} unless changed with \code{set_build_source()}.
 #'
 #' @return returns a tibble. 
 #'
@@ -129,6 +130,8 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
     
     if (!is.null(tbl)) {
         assign(tblname, tbl, envir = .bbs_cache)
+        ## a stacked "all" table built from the old copy is now stale
+        suppressWarnings(rm(list = paste0("all:", tblname), envir = .bbs_cache))
     }
   
     tbl

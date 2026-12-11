@@ -20,6 +20,9 @@ NEW FEATURES
     o get_package_history() returns a package's build history across the
     registry and BBS, with the git branch of each result.
 
+    o The default source is now "registry". Stacked "all" tables are kept
+    for the session and dropped when either source is re-read.
+
     o Vignette: registry examples now run; new sections on package build
     history across sources and on matching package versions to git commits.
 

@@ -19,4 +19,7 @@ local({
           })
       }
   })
- 
+
+## the query tests check BBS builders, branches and dates; tests of the
+## registry and "all" sources set their source explicitly
+options(BiocBuildReporter.source = "bbs")
