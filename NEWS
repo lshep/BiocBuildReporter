@@ -11,6 +11,10 @@ NEW FEATURES
     and r-universe tables with a 'source' column; get_package_history() gives
     a package's overall build history across both systems.
 
+    o Reorganize the vignette around the registry build data, with a combined
+    registry and legacy analysis section; the Bioconductor Build System
+    examples move to a Legacy Bioconductor Build System Analysis section.
+
 CHANGES IN VERSION 1.2.0
 -------------------------
 

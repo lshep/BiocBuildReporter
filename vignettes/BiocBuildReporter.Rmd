@@ -13,6 +13,7 @@ vignette: >
 ---
 
 ```{r, include = FALSE}
+options(width = 100)
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>",
@@ -25,35 +26,37 @@ knitr::opts_chunk$set(
 
 # Background
 
-The BiocBuildReporter package provides access to years of Bioconductor build
-system data, representing a comprehensive record of package builds across:
+The BiocBuildReporter package provides access to the build history of
+Bioconductor packages, so that package developers, maintainers and the
+Bioconductor community can explore how packages build and check across:
 
 - **Thousands of packages** in the Bioconductor ecosystem
-- **Multiple R versions** spanning several years of development
-- **Multiple platforms** including Linux, macOS, and Windows
-- **Different build stages** (install, build, check)
+- **Devel and release** Bioconductor branches
+- **Multiple platforms** including Linux, macOS, Windows and WebAssembly
+- **Multiple R versions** (devel, release and the previous release)
 
-The Bioconductor build system runs regularly, testing all packages to ensure
-they meet quality standards and work correctly across different platforms. This
-dataset captures the results of these builds, including:
+The primary source of data is the **Bioconductor registry**, which publishes
+the build history of every Bioconductor package. Packages are currently built
+on [r-universe](https://bioc.r-universe.dev) whenever they change, and every
+build job is recorded: the package version, git commit, platform, R version,
+check result and a link to the full log. This history starts in August 2026.
 
-- Build status (OK, WARNING, ERROR, TIMEOUT)
-- Package version information
-- Git commit information
-- Maintainer details
-- Propagation status to the community
+Bioconductor also has years of history from the original **Bioconductor Build
+System (BBS)**, which built every package nightly on a set of named build
+machines. These *legacy* tables are still available and are described in the
+[Legacy Bioconductor Build System Analysis](#legacy-bioconductor-build-system-analysis)
+section at the end of this vignette. The registry tables are shaped like the
+legacy tables, so the two can be used separately or combined into one overall
+history of a package (see
+[Combined Registry and Legacy Analysis](#combined-registry-and-legacy-analysis)).
 
-This vignette demonstrates how to use BiocBuildReporter functions to explore and
-analyze this rich dataset to understand:
+This vignette demonstrates how to use BiocBuildReporter to explore and analyze
+this data to understand:
 
 - Package build history and stability
 - Platform-specific issues
-- Package growth over time
+- Which packages are currently failing
 - Common failure patterns
-
-The Bioconductor Build Report Logs are being processed by
-[BiocBuildDB](https://github.com/seandavi/BiocBuildDB). The BiocBuildDB creates
-parquet files read by this package for analysis.
 
 # Installation and Loading
 
@@ -81,9 +84,627 @@ library(ggplot2)
 library(tidyr)
 ```
 
-# Accessing Bioconductor Build Report Data
+# Accessing Bioconductor Registry Build Data
 
-## Getting All Available Tables
+## Raw History
+
+`get_bioc_history()` returns the registry's history file: one row each time a
+package's build record changed (a new version, a new commit, a rerun of a build
+job) or the package was removed, for the devel (`bioc`) and release
+(`bioc-release`) universes. The full record is kept as JSON text in the
+`record` column.
+
+```{r, bioc_history}
+bioc_hist <- get_bioc_history()
+bioc_hist
+
+bioc_hist |>
+  filter(package == "BiocFileCache") |>
+  select(universe, obs_ts, version, removed)
+```
+
+The content of `record` follows the builder's own format and can change, so
+read it defensively, for example with `jsonlite::fromJSON()`:
+
+```{r, bioc_record}
+latest_record <- bioc_hist |>
+  filter(package == "BiocFileCache", universe == "bioc") |>
+  slice_max(obs_ts, n = 1)
+record <- jsonlite::fromJSON(latest_record$record)
+record$Version
+record$RemoteRef
+record[["_commit"]][["id"]]
+```
+
+## Remote Read vs Local Download
+
+As with the legacy tables, the default is to download the file once and read
+it from a local BiocFileCache. To read remotely use `useLocal=FALSE`. The file
+is rebuilt daily, so use `updateLocal=TRUE` to re-download a locally cached
+copy.
+
+```{r, bioc_read_remote}
+bioc_hist <- get_bioc_history(useLocal=FALSE)
+```
+
+```{r, bioc_update}
+bioc_hist <- get_bioc_history(useLocal=TRUE, updateLocal=TRUE)
+```
+
+## Build Report Shaped Tables
+
+Most analyses are easier with `get_bioc_table()`, which reshapes the history
+into two tables:
+
+1. **bioc_build_summary**: one row per build job, i.e. one run of one platform
+   configuration (a rerun is a new job)
+2. **bioc_info**: one row per change to a package record, with version,
+   maintainer and git information
+
+They start with the same columns as the legacy `build_summary` and `info`
+tables, followed by registry specific columns: `source`, `universe`,
+`git_branch`, the builder's raw `check` result, `r_version`, `job` and
+`log_url`. Because their names differ from the legacy tables, both sets can be
+loaded in the same session.
+
+```{r, bioc_tables}
+bioc_builds <- get_bioc_table("bioc_build_summary")
+bioc_builds
+
+bioc_info <- get_bioc_table("bioc_info")
+bioc_info
+```
+
+A few differences from the legacy tables are worth keeping in mind:
+
+- `node` is a platform configuration (e.g. `linux-devel-x86_64`, `source`), not
+  a build machine.
+- `stage` is `buildsrc` for the `source` configuration, `bioccheck` for
+  `bioc-checks` (BiocCheck has no legacy equivalent), `buildbin` for `wasm-*`
+  and `checksrc` for every other configuration.
+- `status` maps the raw `check` value: `OK` and `NOTE` are `OK`, `WARNING` is
+  `WARNINGS` and anything else is `ERROR`.
+- Packages are built when they change rather than nightly, so there are far
+  fewer runs than in the legacy tables for the same period. `endedat` is when a
+  job was first seen and `startedat` that minus the job's duration.
+
+Building the full tables takes a few seconds the first time in a session, after
+which they are cached. Giving a package name, for example
+`get_bioc_table("bioc_build_summary", "BiocFileCache")`, builds only that
+package's rows. The helper functions `get_latest_branches()`,
+`list_all_branches()` and `list_all_builders()` also accept these tables:
+
+```{r, bioc_helpers}
+get_latest_branches(bioc_info)
+list_all_branches(bioc_info)
+list_all_builders(bioc_builds)
+```
+
+# Package-Specific Queries
+
+This section shows common package specific queries on the registry tables.
+
+## Package Release Information
+
+The newest version and git commit of a package on each branch:
+
+```{r, bioc_release_info}
+bioc_info |>
+  filter(Package == "BiocFileCache") |>
+  group_by(git_branch) |>
+  slice_max(obs_ts, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(Package, Version, git_branch, git_last_commit, git_last_commit_date)
+```
+
+This maps which git commit corresponds to the version currently being built on
+each branch.
+
+## Package Build Results
+
+The latest result for each platform for a package on a given branch:
+
+```{r, bioc_build_results}
+bioc_builds |>
+  filter(package == "BiocFileCache", git_branch == "devel") |>
+  group_by(node) |>
+  slice_max(endedat, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(node, stage, version, status, check, r_version, endedat)
+```
+
+This shows the last known status of a package on every platform, with the R
+version each platform used.
+
+## Package Error Counts
+
+How often each stage of a package was run and how often it failed, by branch
+and version:
+
+```{r, bioc_error_counts}
+bioc_builds |>
+  filter(package == "BiocFileCache") |>
+  group_by(git_branch, version, stage) |>
+  summarise(
+    count_total = n(),
+    count_error = sum(status == "ERROR"),
+    .groups = "drop"
+  ) |>
+  arrange(git_branch, package_version(version), stage)
+```
+
+## Package Failures Over Time
+
+Every failing job for a package, newest first, with a link to its log:
+
+```{r, bioc_failures_over_time}
+bioc_builds |>
+  filter(package == "BiocFileCache", status == "ERROR") |>
+  arrange(desc(endedat)) |>
+  select(git_branch, version, node, check, endedat, log_url)
+```
+
+Because a job is only recorded when a package changes or is rebuilt, each row
+is a distinct build. The `log_url` gives the full build log for that job,
+which makes it quick to see why it failed.
+
+# Exploratory Data Analysis
+
+This section provides examples of utilizing the registry tables for broader
+analysis and queries.
+
+## Packages by Branch
+
+```{r, bioc_package_counts}
+bioc_package_counts <- bioc_info |>
+  group_by(universe, git_branch) |>
+  summarise(n_packages = n_distinct(Package), .groups = "drop") |>
+  arrange(desc(n_packages))
+
+bioc_package_counts
+
+ggplot(bioc_package_counts, aes(x = git_branch, y = n_packages)) +
+  geom_col(fill = "steelblue") +
+  labs(
+    title = "Number of Packages by Bioconductor Branch (registry)",
+    x = "Branch",
+    y = "Number of Packages"
+  ) +
+  theme_minimal()
+```
+
+## Build Status Distribution
+
+The registry keeps the builder's raw check result in `check` as well as the
+mapped `status`:
+
+```{r, bioc_status}
+bioc_check_counts <- bioc_builds |>
+  count(check, status) |>
+  arrange(desc(n))
+
+bioc_check_counts
+
+ggplot(bioc_check_counts, aes(x = reorder(check, n), y = n, fill = status)) +
+  geom_col() +
+  scale_fill_manual(values = c(
+    "OK" = "green3",
+    "WARNINGS" = "orange",
+    "ERROR" = "red"
+  )) +
+  coord_flip() +
+  labs(
+    title = "Distribution of Check Results (registry)",
+    x = "Check result",
+    y = "Count",
+    fill = "Status"
+  ) +
+  theme_minimal()
+```
+
+## Platform-Specific Analysis
+
+Error rate for each platform configuration:
+
+```{r, bioc_platform}
+bioc_platform_errors <- bioc_builds |>
+  group_by(node) |>
+  summarise(
+    total = n(),
+    error_count = sum(status == "ERROR"),
+    error_rate = error_count / total * 100,
+    .groups = "drop"
+  ) |>
+  arrange(desc(error_rate))
+
+bioc_platform_errors
+
+ggplot(bioc_platform_errors, aes(x = reorder(node, error_rate), y = error_rate)) +
+  geom_col(fill = "red") +
+  coord_flip() +
+  labs(
+    title = "Error Rate by Platform (registry)",
+    x = "Platform",
+    y = "Error Rate (%)"
+  ) +
+  theme_minimal()
+```
+
+The R version each platform builds with:
+
+```{r, bioc_r_versions}
+bioc_builds |>
+  filter(r_version != "") |>
+  count(node, r_version) |>
+  pivot_wider(names_from = r_version, values_from = n, values_fill = 0)
+```
+
+## Build Stage Analysis
+
+```{r, bioc_stage}
+bioc_stage_failures <- bioc_builds |>
+  filter(status == "ERROR") |>
+  count(stage, check) |>
+  arrange(desc(n))
+
+bioc_stage_failures
+
+ggplot(bioc_stage_failures, aes(x = stage, y = n, fill = check)) +
+  geom_col() +
+  labs(
+    title = "Build Failures by Stage (registry)",
+    x = "Build Stage",
+    y = "Number of Failures",
+    fill = "Check result"
+  ) +
+  theme_minimal()
+```
+
+## Most Problematic Packages
+
+Packages with the most failing jobs, excluding BiocCheck:
+
+```{r, bioc_problematic}
+bioc_builds |>
+  filter(status == "ERROR", stage != "bioccheck") |>
+  group_by(package) |>
+  summarise(
+    total_errors = n(),
+    platforms = n_distinct(node),
+    .groups = "drop"
+  ) |>
+  arrange(desc(total_errors)) |>
+  head(10)
+```
+
+## Maintainer Analysis
+
+Using each package's newest record:
+
+```{r, bioc_maintainers}
+bioc_maintainer_packages <- bioc_info |>
+  filter(!is.na(Maintainer)) |>
+  group_by(Package) |>
+  slice_max(obs_ts, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  group_by(Maintainer) |>
+  summarise(
+    n_packages = n_distinct(Package),
+    packages = paste(sort(unique(Package)), collapse = ", "),
+    .groups = "drop"
+  ) |>
+  arrange(desc(n_packages))
+
+head(bioc_maintainer_packages, 10)
+
+ggplot(bioc_maintainer_packages, aes(x = n_packages)) +
+  geom_histogram(binwidth = 1, fill = "steelblue", color = "white") +
+  labs(
+    title = "Distribution of Packages per Maintainer (registry)",
+    x = "Number of Packages",
+    y = "Number of Maintainers"
+  ) +
+  theme_minimal()
+```
+
+## Temporal Analysis
+
+Weekly build activity and error rate:
+
+```{r, bioc_temporal}
+bioc_weekly <- bioc_builds |>
+  mutate(week = as.Date(cut(endedat, "week"))) |>
+  group_by(week, universe) |>
+  summarise(
+    jobs = n(),
+    error_rate = mean(status == "ERROR") * 100,
+    .groups = "drop"
+  )
+
+ggplot(bioc_weekly, aes(x = week, y = jobs, color = universe)) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  labs(
+    title = "Build Activity Over Time (registry)",
+    x = "Week",
+    y = "Number of Jobs"
+  ) +
+  theme_minimal()
+
+ggplot(bioc_weekly, aes(x = week, y = error_rate, color = universe)) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  labs(
+    title = "Build Error Rate Over Time (registry)",
+    x = "Week",
+    y = "Error Rate (%)"
+  ) +
+  theme_minimal()
+```
+
+The first week is large because every job already present when the history
+began is counted as first seen then. Large weeks later on reflect rebuilds of
+many packages at once, such as the creation of a new release branch.
+
+# Bioconductor Report Overview
+
+## Builds on a Given Day
+
+All jobs first seen on a given day, optionally for one branch:
+
+```{r, bioc_daily}
+bioc_day <- bioc_builds |>
+  filter(as.Date(endedat) == as.Date("2026-12-01"), git_branch == "devel")
+
+bioc_day |> count(stage, status)
+
+bioc_day |>
+  select(package, node, stage, version, status, endedat) |>
+  arrange(package, node)
+```
+
+Unlike the nightly legacy report, this lists only the packages that were built
+on that day.
+
+## Currently Failing Packages
+
+The current state of each package is the latest job on each platform for its
+newest version. This lists the packages currently failing on the active
+branches, excluding BiocCheck:
+
+```{r, bioc_failing}
+current_branches <- get_latest_branches(bioc_info)
+
+newest_versions <- bioc_info |>
+  filter(git_branch %in% current_branches, !is.na(Version)) |>
+  group_by(git_branch, Package) |>
+  slice_max(obs_ts, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  select(git_branch, package = Package, version = Version)
+
+bioc_current <- bioc_builds |>
+  inner_join(newest_versions, by = c("git_branch", "package", "version")) |>
+  group_by(git_branch, package, node) |>
+  slice_max(endedat, n = 1, with_ties = FALSE) |>
+  ungroup()
+
+bioc_failing <- bioc_current |>
+  filter(status == "ERROR", stage != "bioccheck") |>
+  group_by(git_branch, package, version) |>
+  summarise(
+    platforms = paste(sort(node), collapse = ", "),
+    .groups = "drop"
+  )
+
+bioc_failing |> count(git_branch)
+head(bioc_failing, 10)
+```
+
+As with the legacy report, maintainers of packages failing on the active
+branches should be contacted to fix their packages.
+
+# Combined Registry and Legacy Analysis
+
+The registry and legacy tables share their columns, so they can be combined.
+`get_combined_table()` stacks a legacy table with the matching registry table
+and adds a `source` column (`"BBS"` or `"r-universe"`), and
+`get_package_history()` gives a package's overall build history across both,
+with the git branch of each result. The two systems differ (build machines
+versus platform configurations, nightly builds versus builds on change), so
+compare them by `source` rather than mixing their counts.
+
+## Overall Build History of a Package
+
+```{r, combined_history}
+bfc_history <- get_package_history("BiocFileCache")
+bfc_history
+
+# results by source and branch
+bfc_history |> count(source, git_branch, status)
+
+# devel error rate per month by source, for the period both cover
+bfc_history |>
+  filter(git_branch == "devel",
+         endedat >= min(endedat[source == "r-universe"])) |>
+  mutate(month = format(endedat, "%Y-%m")) |>
+  group_by(source, month) |>
+  summarise(
+    runs = n(),
+    error_rate = mean(status %in% c("ERROR", "TIMEOUT")) * 100,
+    .groups = "drop"
+  )
+```
+
+## Matching Package Versions and Git Commits
+
+A common question is which git commit corresponds to each package version. One
+approach used in the community is:
+
+```{r, version_commits_community}
+info <- get_bbs_table("info")
+info |>
+    filter(Package == "MSnbase") |>
+    select(-Maintainer, -MaintainerEmail) |>
+    arrange(Version) |>
+    mutate(new_version = !(duplicated(Version))) |>
+    filter(new_version)
+```
+
+This is a good start, with a few things to be aware of:
+
+- `arrange(Version)` sorts versions as text, which puts `1.10.0` before
+  `1.9.0`. Sort with `package_version(Version)` instead.
+- A version can have more than one commit, when changes are pushed without a
+  version bump. `duplicated()` keeps whichever row happens to come first, so it
+  returns one arbitrary commit per version.
+- The same commit can appear with slightly different dates, so match on the
+  commit hash rather than the date.
+
+Listing every version and commit pair, sorted by version, avoids these:
+
+```{r, version_commits}
+msnbase_commits <- info |>
+  filter(Package == "MSnbase") |>
+  group_by(Version, git_branch, git_last_commit) |>
+  summarise(commit_date = min(git_last_commit_date), .groups = "drop") |>
+  arrange(package_version(Version), commit_date)
+
+msnbase_commits
+
+# versions built from more than one commit
+msnbase_commits |> count(Version) |> filter(n > 1)
+
+# the first commit seen for each version
+msnbase_commits |>
+  group_by(Version) |>
+  slice_min(commit_date, n = 1, with_ties = FALSE) |>
+  ungroup() |>
+  arrange(package_version(Version))
+```
+
+The registry builds a package whenever it changes, so it can record commits the
+nightly legacy builds never saw. Combining both sources gives the most complete
+mapping, with the sources that saw each commit:
+
+```{r, version_commits_combined}
+get_combined_table("info", "MSnbase") |>
+  group_by(Version, git_branch, git_last_commit) |>
+  summarise(
+    commit_date = min(git_last_commit_date),
+    seen_by = paste(sort(unique(source)), collapse = ", "),
+    .groups = "drop"
+  ) |>
+  arrange(desc(package_version(Version)), desc(commit_date))
+```
+
+## Comparing Current Status Across Both Systems
+
+Which packages are currently failing on devel in each system? For both, take
+the latest result per builder for each package's newest devel version, using
+only builders that have run in the last two weeks so that retired machines and
+configurations are left out.
+
+```{r, combined_failing}
+build_summary <- get_bbs_table("build_summary")
+
+current_failing <- function(builds, info_tbl, failing_status) {
+  newest <- info_tbl |>
+    filter(git_branch == "devel", !is.na(Version)) |>
+    group_by(package = Package) |>
+    slice_max(git_last_commit_date, n = 1, with_ties = FALSE) |>
+    ungroup() |>
+    select(package, version = Version)
+  active_nodes <- builds |>
+    filter(endedat >= max(endedat) - as.difftime(14, units = "days")) |>
+    distinct(node)
+  builds |>
+    inner_join(newest, by = c("package", "version")) |>
+    semi_join(active_nodes, by = "node") |>
+    filter(stage != "bioccheck") |>
+    group_by(package, node, stage) |>
+    slice_max(endedat, n = 1, with_ties = FALSE) |>
+    ungroup() |>
+    group_by(package) |>
+    summarise(failing = any(status %in% failing_status), .groups = "drop")
+}
+
+bbs_failing <- current_failing(build_summary, info, c("ERROR", "TIMEOUT"))
+registry_failing <- current_failing(bioc_builds, bioc_info, "ERROR")
+
+failing_compared <- full_join(bbs_failing, registry_failing,
+                              by = "package", suffix = c("_bbs", "_registry"))
+failing_compared |> count(failing_bbs, failing_registry)
+
+# failing in the registry but not in the legacy builds
+failing_compared |> filter(failing_registry, !failing_bbs)
+```
+
+An `NA` means the package is not built by that system. Packages failing in only
+one system often point to a platform or builder specific problem, and are worth
+checking in the logs of that system.
+
+# Conclusion
+
+The BiocBuildReporter package provides tools for analyzing Bioconductor build
+data. This vignette demonstrated:
+
+1. **Data Access**: Using `get_bioc_history()` and `get_bioc_table()` to
+   retrieve the registry build history
+2. **Package-Specific Queries**: Release information, latest build results,
+   error counts and failures over time for individual packages
+3. **Exploratory Analysis**: Examining packages by branch, check results,
+   platform differences, R versions and temporal patterns
+4. **Bioconductor Report Overview**: Builds on a given day and currently failing
+   packages
+5. **Combined Analysis**: Using `get_combined_table()` and
+   `get_package_history()` to combine the registry with the legacy Bioconductor
+   Build System
+6. **Legacy Analysis**: The Bioconductor Build System tables and helper
+   functions, below
+
+This dataset can help package developers, maintainers, and the Bioconductor
+community to:
+
+- Monitor package build health
+- Identify platform-specific issues
+- Track package evolution over time
+- Understand common failure patterns
+- Improve package quality and reliability
+
+For more information about specific functions, see their documentation with
+`?function_name`.
+
+# Legacy Bioconductor Build System Analysis
+
+Before the registry, Bioconductor packages were built by the **Bioconductor
+Build System (BBS)**. Every night the BBS installed, built and checked every
+package on a set of named build machines (for example `nebbiolo1` for Linux
+devel), on the devel branch and the current release, and published the daily
+[build reports](https://bioconductor.org/checkResults/). These reports have
+been processed by [BiocBuildDB](https://github.com/seandavi/BiocBuildDB) into
+parquet files covering several years of builds, available here as three legacy
+tables:
+
+1. **build_summary**: one row per stage of each nightly build: `package`,
+   `node` (the build machine), `stage` (`install`, `buildsrc`, `checksrc`,
+   `buildbin`), `version`, `status` (`OK`, `WARNINGS`, `ERROR`, `TIMEOUT`),
+   `startedat`, `endedat`, the `command` run and `report_md5`
+2. **info**: package metadata for each build: `Package`, `Version`,
+   `Maintainer`, `MaintainerEmail`, `git_url`, `git_branch`,
+   `git_last_commit`, `git_last_commit_date` and `report_md5`
+3. **propagation_status**: whether each built package propagated, i.e. was made
+   available to users
+
+Because the BBS built nightly, these tables hold far more runs per package than
+the registry and reach much further back in time. The package's original
+helper functions (`get_package_release_info()`, `get_package_build_results()`,
+`package_error_count()`, `package_failures_over_time()`, `get_build_report()`
+and `get_failing_packages()`) work on these legacy tables. The sections below
+show how to use them.
+
+## Accessing Bioconductor Build Report Data
+
+### Getting All Available Tables
 
 The simplest way to start is to download all available data tables. The
 `get_all_bbs_tables()` function retrieves all three parquet files containing
@@ -101,7 +722,7 @@ The function downloads three tables:
 2. **info**: Package metadata including version, maintainer, and git information
 3. **propagation_status**: Information about package propagation to the community
 
-## Getting Individual Tables
+### Getting Individual Tables
 
 You can also retrieve individual tables using `get_bbs_table()`:
 
@@ -119,7 +740,7 @@ propagation_status <- get_bbs_table("propagation_status")
 Once downloaded, subsequent calls to these functions will use cached data,
 making analysis much faster.
 
-## Remote Read vs Local Download
+### Remote Read vs Local Download
 
 The package allows the option to either download locally and read from a locally
 saved BiocFileCache, or to read files remotely. The default is to download
@@ -140,12 +761,12 @@ info <- get_bbs_table("info", useLocal=TRUE, updateLocal=TRUE)
 ```
 
 
-# Package-Specific Queries
+## Package-Specific Queries
 
 This section shows usage of BiocBuildReporter provided helper functions for
 package specific analysis.
 
-## Package Release Information
+### Package Release Information
 
 The `get_package_release_info()` function retrieves version and git information
 for a package across all Bioconductor releases:
@@ -167,7 +788,7 @@ This is useful for tracking when a package was updated in different Bioconductor
 releases. It also is useful for mapping which git commit correpsonds to the
 currently available version in a given Bioconductor release.
 
-## Package Build Results
+### Package Build Results
 
 The `get_package_build_results()` function retrieves latest build status
 information for a package for all available builders on a given Bioconductor
@@ -192,7 +813,7 @@ This shows:
 This is useful for showing the last known status of a package on a given
 release for all active builders.
 
-## Package Error Counts
+### Package Error Counts
 
 The `package_error_count()` function provides statistics on how often a package
 has failed during builds:
@@ -235,7 +856,7 @@ dev_errors |> filter(version == max(version))
 This is useful for comparing how often a package failed during a given stage vs
 how often it attempted that stage. It gives an overview of frquency of failures.
 
-## Package Failures Over Time
+### Package Failures Over Time
 
 The `package_failure_over_time()` function gives and overview of how long a
 package has been failing on a given builder:
@@ -262,12 +883,12 @@ this example we used 24 hours. This is to account for branches having different
 build cadenances and allowing sequential builds to be potentially grouped
 together.
 
-# Exploratory Data Analysis
+## Exploratory Data Analysis
 
 This section provides examples of utilizing the report tables for broader
 analysis and queries.
 
-## Package Growth Over Time
+### Package Growth Over Time
 
 Let's explore how the number of Bioconductor packages has grown over time:
 
@@ -299,7 +920,7 @@ ggplot(package_counts, aes(x = reorder(git_branch, n_packages), y = n_packages))
   theme_minimal()
 ```
 
-## Build Status Distribution
+### Build Status Distribution
 
 Understanding the distribution of build statuses helps identify overall system health:
 
@@ -333,7 +954,7 @@ ggplot(status_counts, aes(x = reorder(status, n), y = n)) +
   theme(legend.position = "none")
 ```
 
-## Platform-Specific Analysis
+### Platform-Specific Analysis
 
 Different platforms may have different build characteristics:
 
@@ -364,7 +985,7 @@ error_rates <- platform_status |>
 head(error_rates, 10)
 ```
 
-## Build Stage Analysis
+### Build Stage Analysis
 
 Understanding which build stage most often fails:
 
@@ -390,7 +1011,7 @@ ggplot(stage_failures, aes(x = stage, y = n, fill = status)) +
   theme_minimal()
 ```
 
-## Most Problematic Packages
+### Most Problematic Packages
 
 Identify packages with the highest error rates:
 
@@ -410,7 +1031,7 @@ package_errors <- build_summary |>
 head(package_errors, 10)
 ```
 
-## Maintainer Analysis
+### Maintainer Analysis
 
 Analyze package maintenance patterns:
 
@@ -439,7 +1060,7 @@ ggplot(maintainer_packages, aes(x = n_packages)) +
   theme_minimal()
 ```
 
-## Temporal Analysis
+### Temporal Analysis
 
 Analyze build patterns over time:
 
@@ -490,12 +1111,12 @@ ggplot(monthly_errors, aes(x = month_date, y = error_rate)) +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 ```
 
-# Bioconductor Report Overview
+## Bioconductor Report Overview
 
 This sections demonstrates usage of BiocBuildReporter helper functions for
 broader analysis.
 
-## Get Bioconductor Build Report
+### Get Bioconductor Build Report
 
 The `get_build_report()` function will retrieve the Bioconductor Build Report
 for any given day. Optionally you may specify a specific Bioconductor git branch
@@ -525,7 +1146,7 @@ This shows:
 This function is meant to programatically reproduce a daily report for any given
 day for any given builder and branch.
 
-## Get List of Failing Packages
+### Get List of Failing Packages
 
 The `get_failing_packages()` function will return a list of all the currently
 failing packages for a given branch and build machine name:
@@ -549,78 +1170,6 @@ This gives a quick list of all failing packages. If querying the currently
 active Bioconductor branches (see `get_latest_branches()`), maintainers of these
 packages should be contacted to fix their packages to avoid deprecation and
 removal from Bioconductor.
-
-# Bioconductor Registry Build History
-
-The Bioconductor registry publishes the build history of Bioconductor packages,
-currently built on [r-universe](https://bioc.r-universe.dev). It covers every
-package in the devel (`bioc`) and release (`bioc-release`) universes in a
-separate parquet file, available here independently of the build report tables
-above. It is cached the same way, with `useLocal` and `updateLocal`.
-
-## Raw History
-
-`get_bioc_history()` returns one row each time a package's r-universe record
-changed. The full record is kept as JSON text in the `record` column.
-
-```{r, ru_history}
-ru_hist <- get_bioc_history()
-ru_hist |>
-  filter(package == "BiocFileCache") |>
-  select(universe, obs_ts, version, removed)
-```
-
-## Build Report Shaped Tables
-
-`get_bioc_table()` reshapes the history into `bioc_build_summary` and `bioc_info`
-tables. They start with the same columns as the build report `build_summary`
-and `info` tables, followed by r-universe specific columns (`source`,
-`universe`, `git_branch`, `check`, `r_version`, `job`, `log_url`). Because their
-names differ from the build report tables, both sets can be loaded in the same
-session and used separately or combined (see below). Here `node` is an r-universe platform configuration, not a build
-machine, and r-universe builds a package when it changes rather than nightly.
-See `?get_bioc_table` for how values are mapped. Giving a package name keeps this
-quick; the full table takes a few seconds to build the first time in a session.
-
-```{r, ru_table}
-ru_builds <- get_bioc_table("bioc_build_summary", "BiocFileCache")
-ru_builds |> count(git_branch, node, status)
-```
-
-## Combining with the Build Report
-
-`get_combined_table()` stacks the build report table and the r-universe table,
-with a `source` column (`"BBS"` or `"r-universe"`), and
-`get_package_history()` gives a package's overall build history across both, with
-the git branch of each result, newest first.
-
-```{r, package_history}
-history <- get_package_history("BiocFileCache")
-history |> count(source, git_branch, status)
-
-# only r-universe devel results
-get_package_history("BiocFileCache", branch = "devel", source = "r-universe")
-```
-
-# Conclusion
-
-The BiocBuildReporter package provides powerful tools for analyzing Bioconductor build system data. This vignette demonstrated:
-
-1. **Data Access**: Using `get_bbs_table()` and `get_all_bbs_tables()` to retrieve build data
-2. **Package-Specific Queries**: Using `get_package_release_info()`, `get_package_build_results()`, `package_error_count()` and `package_failures_over_time()` to analyze individual packages
-3. **Exploratory Analysis**: Examining package growth, build statuses, platform differences, and temporal patterns
-4. **Bioconductor Report Overview**: Using `get_build_report()` and `get_failing_packages()`
-5. **Bioconductor Registry Build History**: Using `get_bioc_history()`, `get_bioc_table()`, `get_combined_table()` and `get_package_history()`
-
-This dataset can help package developers, maintainers, and the Bioconductor community to:
-
-- Monitor package build health
-- Identify platform-specific issues
-- Track package evolution over time
-- Understand common failure patterns
-- Improve package quality and reliability
-
-For more information about specific functions, see their documentation with `?function_name`.
 
 ```{r, sessionInfo}
 
