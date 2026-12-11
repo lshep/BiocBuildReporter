@@ -2,6 +2,21 @@
 
 remote_url_base <- "https://mghp.osn.xsede.org/bir190004-bucket01/BiocBuildReports/"
 
+## r-universe package history published by the bioc-registry
+## (https://github.com/seandavi/bioc-infrastructure, packages/registry/docs/api.md).
+## NOTE: the registry documents that this hostname will change; update here.
+ru_url_base <- "https://bioc-registry.seandavi.workers.dev/data/history/"
+
+## tables that are not read from the BBS bucket: name -> remote url
+ru_tables <- c(package_changes = paste0(ru_url_base, "package_changes.parquet"))
+
+.remoteUrl <- function(tblname){
+    if (tblname %in% names(ru_tables))
+        ru_tables[[tblname]]
+    else
+        paste0(remote_url_base, tblname, ".parquet")
+}
+
 .getCacheLocation <- function(){
     tools::R_user_dir(package = "BiocBuildReporter", which = "cache")
 }
@@ -17,8 +32,8 @@ remote_url_base <- "https://mghp.osn.xsede.org/bir190004-bucket01/BiocBuildRepor
 }
 
 .addToCache <- function(bfc, tblname){
-    fpath <- paste0(remote_url_base, tblname, ".parquet")
-    bfcadd(bfc, rname=tblname, fpath=fpath) 
+    fpath <- .remoteUrl(tblname)
+    bfcadd(bfc, rname=tblname, fpath=fpath)
 }
 
 .getCacheId  <- function(bfc, tblname){
@@ -42,8 +57,14 @@ remote_url_base <- "https://mghp.osn.xsede.org/bir190004-bucket01/BiocBuildRepor
             url <- .addToCache(bfc, tblname)
         }
         
+    }else if (tblname %in% names(ru_tables)){
+
+        ## served over https with Range support; arrow reads the url directly
+        message(sprintf("reading '%s' parquet file...", tblname))
+        url <- .remoteUrl(tblname)
+
     }else{
-        
+
         message(sprintf("reading '%s' parquet file...\n", tblname),
                 "    Initial read may take a few minutes\n",
                 "    Subsequent access through cache will be instantaneous.")

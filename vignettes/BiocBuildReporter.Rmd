@@ -550,6 +550,59 @@ active Bioconductor branches (see `get_latest_branches()`), maintainers of these
 packages should be contacted to fix their packages to avoid deprecation and
 removal from Bioconductor.
 
+# r-universe Build History
+
+Bioconductor packages are also built on
+[r-universe](https://bioc.r-universe.dev). The Bioconductor registry publishes
+the r-universe build history of every package in the devel (`bioc`) and release
+(`bioc-release`) universes as a separate parquet file, available here
+independently of the build report tables above. It is cached the same way, with
+`useLocal` and `updateLocal`.
+
+## Raw History
+
+`get_ru_history()` returns one row each time a package's r-universe record
+changed. The full record is kept as JSON text in the `record` column.
+
+```{r, ru_history}
+ru_hist <- get_ru_history()
+ru_hist |>
+  filter(package == "BiocFileCache") |>
+  select(universe, obs_ts, version, removed)
+```
+
+## Build Report Shaped Tables
+
+`get_ru_table()` reshapes the history into `bioc_build_summary` and `bioc_info`
+tables. They start with the same columns as the build report `build_summary`
+and `info` tables, followed by r-universe specific columns (`source`,
+`universe`, `git_branch`, `check`, `r_version`, `job`, `log_url`). Because their
+names differ from the build report tables, both sets can be loaded in the same
+session and used separately or combined (see below). Here `node` is an r-universe platform configuration, not a build
+machine, and r-universe builds a package when it changes rather than nightly.
+See `?get_ru_table` for how values are mapped. Giving a package name keeps this
+quick; the full table takes a few seconds to build the first time in a session.
+
+```{r, ru_table}
+ru_builds <- get_ru_table("bioc_build_summary", "BiocFileCache")
+ru_builds |> count(git_branch, node, status)
+```
+
+## Combining with the Build Report
+
+`get_combined_table()` stacks the build report table and the r-universe table,
+with a `source` column (`"BBS"` or `"r-universe"`), and
+`get_package_history()` gives a package's overall build history across both, with
+the git branch of each result, newest first.
+
+```{r, package_history}
+history <- get_package_history("BiocFileCache")
+history |> count(source, git_branch, status)
+
+# only r-universe devel results
+get_package_history("BiocFileCache", branch = "devel", source = "r-universe")
+```
+
 # Conclusion
 
 The BiocBuildReporter package provides powerful tools for analyzing Bioconductor build system data. This vignette demonstrated:
@@ -558,6 +611,7 @@ The BiocBuildReporter package provides powerful tools for analyzing Bioconductor
 2. **Package-Specific Queries**: Using `get_package_release_info()`, `get_package_build_results()`, `package_error_count()` and `package_failures_over_time()` to analyze individual packages
 3. **Exploratory Analysis**: Examining package growth, build statuses, platform differences, and temporal patterns
 4. **Bioconductor Report Overview**: Using `get_build_report()` and `get_failing_packages()`
+5. **r-universe Build History**: Using `get_ru_history()`, `get_ru_table()`, `get_combined_table()` and `get_package_history()`
 
 This dataset can help package developers, maintainers, and the Bioconductor community to:
 

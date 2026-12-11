@@ -16,6 +16,7 @@ A custom environment to store remotely read parquet files of
 Bioconductor build reports. Once one of the three valid parquet files are
 read in, the table is cached in this environment for quick easy reference
 either to use ad hocly by the user or to be used within pre-defined queries
-provided by this package.
+provided by this package. The r-universe history (get_ru_history) and the
+tables derived from it (get_ru_table) are cached here too.
 }
 \keyword{datasets}
