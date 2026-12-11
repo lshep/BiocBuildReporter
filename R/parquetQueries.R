@@ -524,7 +524,9 @@ get_build_report <- function(build_date = Sys.Date(), branch = NULL, builder = N
         ungroup() |> 
         select(Package, Version, git_branch, git_last_commit, git_last_commit_date)
   
+    ## branch comes from info; registry build_summary also carries git_branch
     daily_report <- dailyTbl |> 
+        select(-any_of("git_branch")) |>
         inner_join(info_filtered, by = c("package" = "Package", "version" = "Version"))
   
     if (!is.null(builder)) {
@@ -594,8 +596,10 @@ get_failing_packages <- function(branch = NULL, builder = NULL) {
         ungroup() |> 
         select(Package, Version, git_branch)
   
+    ## branch comes from info; registry build_summary also carries git_branch
     failures <- summaryTbl |> 
         filter(status %in% c("ERROR", "TIMEOUT")) |> 
+        select(-any_of("git_branch")) |>
         inner_join(info_filtered,
                    by = c("package" = "Package", "version" = "Version"),
                    relationship = "many-to-many")

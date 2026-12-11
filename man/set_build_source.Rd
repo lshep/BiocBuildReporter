@@ -39,8 +39,7 @@ with \code{suppressMessages()}. Until it is set, the source is
 The sources are:
 \describe{
   \item{"registry"}{the Bioconductor registry build history, in the same
-    table shape as the BBS tables; needs the duckdb and DBI packages. There
-    is no propagation_status table.}
+    table shape as the BBS tables. There is no propagation_status table.}
   \item{"bbs"}{the Bioconductor Build System tables.}
   \item{"all"}{both stacked, with a \code{source} column telling them
     apart.}
@@ -49,17 +48,15 @@ The sources are:
 After changing the source, \code{set_build_source} loads the tables for it
 with \code{get_all_bbs_tables}, so the session cache holds them. Tables
 already in the cache are reused unless \code{updateLocal = TRUE}, which
-re-reads (and for BBS re-downloads) them.
+re-downloads them.
 }
 \examples{
 get_build_source()
 
 \donttest{
-if (requireNamespace("duckdb", quietly = TRUE)) {
-    old <- set_build_source("registry")
-    get_package_release_info("BiocFileCache")
-    set_build_source(old)
-}
+old <- set_build_source("registry")
+get_package_release_info("BiocFileCache")
+set_build_source(old)
 }
 
 }

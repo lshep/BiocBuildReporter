@@ -142,8 +142,10 @@ info <- get_bbs_table("info", useLocal=TRUE, updateLocal=TRUE)
 ## Bioconductor Registry Build Results
 
 Build results from the Bioconductor registry (currently r-universe builds) are
-available in the same table shape with `source = "registry"`, which needs the
-`duckdb` and `DBI` packages. `source = "all"` stacks the Bioconductor Build
+available in the same table shape with `source = "registry"`. The registry's
+history file is downloaded and cached locally like the BBS files, and
+`get_bioc_history()` returns it as published, with each package record as JSON
+text. `source = "all"` stacks the Bioconductor Build
 System (BBS) and registry tables into one, with a `source` column telling them
 apart, for an overall history.
 
@@ -167,7 +169,8 @@ set_build_source(old)
 ```
 
 The extra columns `universe` (`bioc` is devel, `bioc-release` is release),
-`check`, `r_version`, `job` and `log_url` follow the BBS columns. `node` is an
+`git_branch`, `check`, `r_version`, `job` and `log_url` follow the BBS
+columns. `node` is an
 r-universe platform rather than a machine, `bioccheck` and `buildbin` are
 stages BBS does not have, and the registry has no `propagation_status` table
 yet. The column mapping is documented with the

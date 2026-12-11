@@ -25,10 +25,10 @@ daily so the local data may be out of date if not updated.}
 \item{source}{Where build results come from:
 \describe{
   \item{"registry"}{the Bioconductor registry build history (currently
-    r-universe builds), read through DuckDB views in the same table shape;
-    needs the duckdb and DBI packages. There is no propagation_status
-    table. useLocal is ignored: tables are read once per session and
-    re-read when updateLocal is TRUE.}
+    r-universe builds), reshaped into the same table shape (see
+    \code{get_bioc_history} for the raw history). The history file is
+    cached locally like the BBS files; the reshaped tables are built once
+    per session. There is no propagation_status table.}
   \item{"bbs"}{the Bioconductor Build System parquet files.}
   \item{"all"}{both stacked into one table, with a \code{source} column
     (\code{"BBS"} for BBS rows); propagation_status returns the BBS
@@ -70,11 +70,8 @@ library(dplyr)
 # all the package Lori Shepherd maintains
 info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 
-\donttest{
 # the same table from the Bioconductor registry
-if (requireNamespace("duckdb", quietly = TRUE))
-    registry_info <- get_bbs_table("info", source = "registry")
-}
+registry_info <- get_bbs_table("info", source = "registry")
 
 }
 \seealso{

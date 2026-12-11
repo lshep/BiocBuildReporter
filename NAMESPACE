@@ -2,6 +2,7 @@
 
 export(get_all_bbs_tables)
 export(get_bbs_table)
+export(get_bioc_history)
 export(get_build_report)
 export(get_build_source)
 export(get_failing_packages)

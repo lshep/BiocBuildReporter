@@ -53,10 +53,10 @@
 #' @param source Where build results come from:
 #' \describe{
 #'   \item{"registry"}{the Bioconductor registry build history (currently
-#'     r-universe builds), read through DuckDB views in the same table shape;
-#'     needs the duckdb and DBI packages. There is no propagation_status
-#'     table. useLocal is ignored: tables are read once per session and
-#'     re-read when updateLocal is TRUE.}
+#'     r-universe builds), reshaped into the same table shape (see
+#'     \code{get_bioc_history} for the raw history). The history file is
+#'     cached locally like the BBS files; the reshaped tables are built once
+#'     per session. There is no propagation_status table.}
 #'   \item{"bbs"}{the Bioconductor Build System parquet files.}
 #'   \item{"all"}{both stacked into one table, with a \code{source} column
 #'     (\code{"BBS"} for BBS rows); propagation_status returns the BBS
@@ -81,11 +81,8 @@
 #' # all the package Lori Shepherd maintains
 #' info |> filter(Maintainer == "Lori Shepherd") |> distinct(Package)
 #'
-#' \donttest{
 #' # the same table from the Bioconductor registry
-#' if (requireNamespace("duckdb", quietly = TRUE))
-#'     registry_info <- get_bbs_table("info", source = "registry")
-#' }
+#' registry_info <- get_bbs_table("info", source = "registry")
 #'
 #' @export
 get_bbs_table <- function(tblname=c("build_summary", "info",
@@ -100,10 +97,17 @@ get_bbs_table <- function(tblname=c("build_summary", "info",
               is.logical(updateLocal), length(updateLocal)==1L)
 
     if (source == "registry")
-        return(.getRegistryTable(tblname, updateLocal))
+        return(.getRegistryTable(tblname, useLocal, updateLocal))
     if (source == "all")
         return(.getAllTable(tblname, useLocal, updateLocal))
-    
+
+    .readTable(tblname, useLocal, updateLocal)
+}
+
+## read a parquet file (session cache, then BiocFileCache, then remote);
+## shared by the BBS tables and get_bioc_history()
+.readTable <- function(tblname, useLocal, updateLocal){
+
     if (exists(tblname, envir = .bbs_cache) & !updateLocal & useLocal) {
         message(sprintf("Using cached table '%s'", tblname))
         return(get(tblname, envir = .bbs_cache))
@@ -197,10 +201,23 @@ get_all_bbs_tables <- function(assign_to_global = FALSE,
     if (source == "registry") # no propagation data yet
         table_names <- c("build_summary", "info")
     tables <- list()
+
+    ## both registry tables come from one history file: refresh it once here
+    ## rather than once per table
+    registryUpdate <- updateLocal
+    if (updateLocal && source != "bbs") {
+        get_bioc_history(useLocal = useLocal, updateLocal = TRUE)
+        registryUpdate <- FALSE
+    }
   
     for (tblname in table_names) {
-        tbl <- get_bbs_table(tblname, useLocal=useLocal, updateLocal=updateLocal,
-                             source=source)
+        tbl <- switch(source,
+            bbs = get_bbs_table(tblname, useLocal=useLocal,
+                                updateLocal=updateLocal, source="bbs"),
+            registry = get_bbs_table(tblname, useLocal=useLocal,
+                                     updateLocal=registryUpdate,
+                                     source="registry"),
+            all = .getAllTable(tblname, useLocal, updateLocal, registryUpdate))
         tables[[tblname]] <- tbl
         
         if (assign_to_global && !is.null(tbl)) {

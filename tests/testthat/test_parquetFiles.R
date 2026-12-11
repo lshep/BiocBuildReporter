@@ -71,7 +71,6 @@ test_that("remote_connections_available",{
 })
 
 test_that("registry source works", {
-    skip_if_not_installed("duckdb")
     skip_if_offline()
     info <- get_bbs_table("info", source = "registry")
     expect_true(exists("registry:info", envir = .bbs_cache))
@@ -87,8 +86,33 @@ test_that("registry source works", {
     expect_s3_class(get_package_release_info("DESeq2"), "data.frame")
 })
 
+test_that("get_bioc_history", {
+    skip_if_offline()
+    hist <- get_bioc_history()
+    expect_true(all(c("universe", "obs_ts", "package", "version", "sha256",
+                      "record_md5", "removed", "record") %in% names(hist)))
+    expect_true(all(hist$universe %in% c("bioc", "bioc-release")))
+    expect_true("BiocFileCache" %in% hist$package)
+    expect_error(get_bioc_history(useLocal = "yes"))
+})
+
+test_that("registry tables are in the BBS shape", {
+    skip_if_offline()
+    bs <- get_bbs_table("build_summary", source = "registry")
+    expect_identical(names(bs)[1:9],
+                     c("package", "node", "stage", "version", "status",
+                       "startedat", "endedat", "command", "report_md5"))
+    expect_true(all(c("source", "universe", "git_branch", "check",
+                      "r_version", "job", "log_url") %in% names(bs)))
+    expect_false(anyDuplicated(bs[c("universe", "job")]) > 0)
+    expect_true(all(bs$stage %in% c("buildsrc", "checksrc", "buildbin", "bioccheck")))
+    expect_true(all(bs$status %in% c("OK", "WARNINGS", "ERROR")))
+    expect_false(any(is.na(bs$git_branch)))
+    info <- get_bbs_table("info", source = "registry")
+    expect_false(any(grepl("\\n", info$Maintainer)))
+})
+
 test_that("all source stacks BBS and registry", {
-    skip_if_not_installed("duckdb")
     skip_if_offline()
     bbs <- get_bbs_table("info", source = "bbs")
     registry <- get_bbs_table("info", source = "registry")
@@ -120,7 +144,6 @@ test_that("set_build_source and get_build_source", {
     expect_message(get_package_release_info("BiocFileCache"),
                    "Using build data source 'bbs'")
 
-    skip_if_not_installed("duckdb")
     skip_if_offline()
     prev <- set_build_source("registry")
     expect_identical(prev, "bbs")
@@ -132,4 +155,10 @@ test_that("set_build_source and get_build_source", {
     res <- suppressMessages(get_package_build_results("BiocFileCache"))
     expect_true("linux-devel-x86_64" %in% res$node)
     expect_silent(suppressMessages(list_all_builders()))
+    rpt <- suppressMessages(get_build_report("2026-12-01", branch = "devel",
+                                             builder = "linux-devel-x86_64"))
+    expect_false(any(is.na(rpt$stage)))
+    expect_true(all(rpt$git_branch == "devel"))
+    fail <- suppressMessages(get_failing_packages("devel", "linux-devel-x86_64"))
+    expect_true(all(fail$git_branch == "devel"))
 })
